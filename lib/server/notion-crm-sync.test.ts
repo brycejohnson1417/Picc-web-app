@@ -33,6 +33,7 @@ describe('Notion CRM retailer mirroring', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     process.env = originalEnv;
   });
@@ -121,6 +122,47 @@ describe('Notion CRM retailer mirroring', () => {
       skippedExisting: false,
     });
     expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+
+  it.each([
+    {
+      city: 'Brooklyn',
+      locationFilters: [{ property: 'City', rich_text: { equals: 'Brooklyn' } }],
+    },
+    {
+      city: null,
+      locationFilters: [{ property: 'Full Address', rich_text: { ends_with: '11201' } }],
+    },
+  ])('keeps duplicate review active when City is $city and Zipcode is absent', async ({ city, locationFilters }) => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(() => jsonResponse({ results: [] }))
+      .mockImplementationOnce(() => jsonResponse({ results: [] }))
+      .mockImplementationOnce(() => jsonResponse({ results: [] }))
+      .mockImplementationOnce(() => jsonResponse({
+        properties: { City: { type: 'rich_text' }, 'Full Address': { type: 'rich_text' } },
+      }))
+      .mockImplementationOnce((url: string, init: RequestInit) => {
+        expect(url).toBe('https://api.notion.com/v1/databases/master-list-db/query');
+        expect(JSON.parse(String(init.body)).filter).toEqual({
+          and: [
+            { property: 'Dispensary Name', title: { equals: 'Nabis Store' } },
+            ...locationFilters,
+          ],
+        });
+        return jsonResponse({ results: [{ id: 'name-location-conflict-page-id' }] });
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await ensureDispensaryCrmPageFromRetailer({ ...retailerInput(), city });
+
+    expect(result).toMatchObject({
+      pageId: 'name-location-conflict-page-id',
+      created: false,
+      reviewRequired: true,
+      reviewReason: 'name_location_conflict',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
   it('blocks creation when a matching license already exists under a different retailer id', async () => {
