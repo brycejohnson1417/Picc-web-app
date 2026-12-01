@@ -18,6 +18,7 @@ export interface TerritorySavedFiltersPayload {
   sampleAccountTypeFilter: 'all' | 'customers' | 'non_customers';
   lastOrderDateFilter: 'all' | 'last_month' | 'last_2_months' | 'three_plus_months';
   showRouteOnly: boolean;
+  showMicrobusinesses: boolean;
   pinColorMode: PinColorMode;
   savedAt: string;
 }
@@ -56,6 +57,7 @@ export function countActiveTerritoryFilters(input: {
   noLastSampleDeliveryDate: boolean;
   sampleAccountTypeFilter: 'all' | 'customers' | 'non_customers';
   lastOrderDateFilter: 'all' | 'last_month' | 'last_2_months' | 'three_plus_months';
+  showMicrobusinesses?: boolean;
 }) {
   return (
     input.selectedStatuses.length +
@@ -70,6 +72,7 @@ export function countActiveTerritoryFilters(input: {
     (input.hasSampleOrderDate ? 1 : 0) +
     (input.noLastSampleDeliveryDate ? 1 : 0) +
     (input.sampleAccountTypeFilter === 'all' ? 0 : 1) +
+    (input.showMicrobusinesses ? 1 : 0) +
     (input.lastOrderDateFilter === 'all' ? 0 : 1)
   );
 }

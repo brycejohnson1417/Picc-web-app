@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils';
 interface StoreFilterSheetProps {
   open: boolean;
   onClose: () => void;
+  showMicrobusinesses: boolean;
+  onSetShowMicrobusinesses: (value: boolean) => void;
   statuses: TerritoryFilterCount[];
   reps: TerritoryFilterCount[];
   pppStatuses: TerritoryFilterCount[];
@@ -55,6 +57,8 @@ export function StoreFilterSheet({
   open,
   onClose,
   statuses,
+  showMicrobusinesses,
+  onSetShowMicrobusinesses,
   reps,
   pppStatuses,
   headsetConnectionStatuses,
@@ -102,6 +106,7 @@ export function StoreFilterSheet({
   }
 
   const activeFilters =
+    (showMicrobusinesses ? 1 : 0) +
     selectedStatuses.length +
     selectedReps.length +
     selectedPppStatuses.length +
@@ -163,6 +168,19 @@ export function StoreFilterSheet({
             <p className="mt-2 text-[12px] text-[#72757d]">
               Filter results are still applied. Follow Up Date mode shows days until follow-up inside pins; Preferred Partner pins keep the bold outline but hide the P.
             </p>
+          </section>
+
+          <section className="mb-4 rounded-xl border border-[#c7c9cf] bg-white p-3">
+            <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 text-[13px] font-semibold text-[#4a4c52]">
+              <span>Show microbusinesses</span>
+              <input
+                type="checkbox"
+                checked={showMicrobusinesses}
+                onChange={(event) => onSetShowMicrobusinesses(event.target.checked)}
+                className="h-5 w-5 shrink-0 accent-[#cd3814]"
+              />
+            </label>
+            <p className="text-[12px] text-[#72757d]">Microbusiness pins have an M badge. The badge indicates license type, not storefront status.</p>
           </section>
 
           <FilterSection

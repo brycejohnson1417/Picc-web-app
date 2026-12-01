@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AdvancedMarker, APIProvider, Map as GoogleMap, Marker, Pin, useMap } from '@vis.gl/react-google-maps';
 import { AlertTriangle, Loader2 } from 'lucide-react';
+import Image from 'next/image';
 import { GoogleTerritoryBoundaries, type TerritoryBoundaryDraft } from '@/components/territory/google-territory-boundaries';
 import { GoogleTerritoryMarkers, GoogleTerritoryMarkersFallback } from '@/components/territory/google-territory-markers';
+import { microbusinessPinBadge } from '@/lib/territory/microbusiness';
 import { pinColorForStore, pinGlyphColorForStore, pinGlyphForStore, type PinColorMode } from '@/lib/territory/pin-colors';
 import type { GoogleMyMapsViewportBounds } from '@/lib/territory/google-my-maps-export';
 import type { TerritoryBoundary, TerritoryMarker, TerritoryStorePin } from '@/lib/territory/types';
@@ -400,8 +402,8 @@ function markerScale({
 
 const fallbackMarkerIconCache = new Map<string, string>();
 
-function fallbackMarkerIcon(fillColor: string, approximate: boolean, preferredPartner: boolean, glyph: string, glyphColor: string, scale = 1) {
-  const key = `${fillColor}|${approximate ? 'approx' : 'exact'}|${preferredPartner ? 'preferred' : 'standard'}|${glyph}|${glyphColor}|${scale}`;
+function fallbackMarkerIcon(fillColor: string, approximate: boolean, preferredPartner: boolean, glyph: string, glyphColor: string, scale: number, microbusinessBadge: 'M' | null) {
+  const key = `${fillColor}|${approximate ? 'approx' : 'exact'}|${preferredPartner ? 'preferred' : 'standard'}|${glyph}|${glyphColor}|${scale}|${microbusinessBadge ?? ''}`;
   const existing = fallbackMarkerIconCache.get(key);
   if (existing) {
     return existing;
@@ -418,6 +420,7 @@ function fallbackMarkerIcon(fillColor: string, approximate: boolean, preferredPa
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 30 38">
     <path d="M15 1C8.37258 1 3 6.37258 3 13C3 22 15 37 15 37C15 37 27 22 27 13C27 6.37258 21.6274 1 15 1Z" fill="${fillColor}" stroke="${stroke}" stroke-width="${preferredPartner ? '2.6' : '2'}"/>
     ${markerGlyph}
+    ${microbusinessBadge ? `<circle cx="23" cy="8" r="6.5" fill="#0f172a" stroke="white" stroke-width="1"/><text x="23" y="10.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="7" font-weight="800" fill="white">${microbusinessBadge}</text>` : ''}
   </svg>`;
   const encoded = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
   fallbackMarkerIconCache.set(key, encoded);
@@ -707,6 +710,8 @@ export function GoogleTerritoryMap({
           )}
 
           {safeStores.map((store) => {
+            const microbusinessBadge = microbusinessPinBadge(store);
+            const title = microbusinessBadge ? `${store.name} (Microbusiness)` : store.name;
             const focused = focusedStoreId === store.id;
             const highlighted = highlightedStoreId === store.id;
             const selected = selectedSet.has(store.id);
@@ -724,15 +729,25 @@ export function GoogleTerritoryMap({
                   key={store.id}
                   position={{ lat: store.lat, lng: store.lng }}
                   onClick={() => onSelectStore(store.id)}
-                    title={store.name}
+                  title={title}
                 >
-                  <Pin
-                    background={background}
-                    borderColor={borderColor}
-                    glyphColor={glyphColor}
-                    scale={scale}
-                    glyph={glyph}
-                  />
+                  {microbusinessBadge ? (
+                    <Image
+                      src={fallbackMarkerIcon(background, approximate, preferredPartner, glyph, glyphColor, scale, microbusinessBadge)}
+                      width={Math.round(30 * scale)}
+                      height={Math.round(38 * scale)}
+                      alt=""
+                      unoptimized
+                    />
+                  ) : (
+                    <Pin
+                      background={background}
+                      borderColor={borderColor}
+                      glyphColor={glyphColor}
+                      scale={scale}
+                      glyph={glyph}
+                    />
+                  )}
                 </AdvancedMarker>
               );
             }
@@ -742,10 +757,10 @@ export function GoogleTerritoryMap({
                 key={store.id}
                 position={{ lat: store.lat, lng: store.lng }}
                 onClick={() => onSelectStore(store.id)}
-                title={store.name}
+                title={title}
                 opacity={approximate ? 0.78 : 1}
                 icon={{
-                  url: fallbackMarkerIcon(background, approximate, preferredPartner, glyph, glyphColor, scale),
+                  url: fallbackMarkerIcon(background, approximate, preferredPartner, glyph, glyphColor, scale, microbusinessBadge),
                 }}
               />
             );
