@@ -54,6 +54,7 @@ export function TerritoryListPane({
         <button
           type="button"
           onClick={onOpenFilters}
+          aria-label="Open filters"
           className={cn('relative grid h-11 w-11 shrink-0 place-items-center rounded-xl border bg-white', activeFiltersCount > 0 ? 'border-[#cd3814]' : 'border-[#c8c9cf]')}
         >
           <Filter className={cn('h-5 w-5', activeFiltersCount > 0 ? 'text-[#cd3814]' : 'text-[#6c7078]')} />
