@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Badge, Button } from '@/components/ui';
 import { WorkspacePanel, WorkspacePanelHeader } from '@/components/layout/workspace-page';
 import { NabisIdentityReviewPanel } from '@/components/settings/nabis-identity-review-panel';
+import type { RetailerCrmSummary } from '@/lib/server/retailer-crm-provider-sync';
 
 type SyncStatus = 'IDLE' | 'RUNNING' | 'SUCCESS' | 'ERROR';
 
@@ -71,6 +72,8 @@ type NabisSyncStatusResponse = {
     latestOrderCreatedAt: string | null;
   };
   modules: SyncModule[];
+  crmReconciliationMode: string | null;
+  crmReconciliation: RetailerCrmSummary | null;
   latestError: {
     module: string;
     message: string;
@@ -238,6 +241,8 @@ export function NabisSyncAdminPanel() {
             <MetricCard icon={<History className="h-4 w-4" />} label="Order coverage" value={formatDateRange(status.counts.earliestOrderCreatedAt, status.counts.latestOrderCreatedAt)} />
           </div>
 
+          {status.crmReconciliationMode ? <RetailerCrmStatus summary={status.crmReconciliation} mode={status.crmReconciliationMode} /> : null}
+
           {status.latestError ? (
             <div className="rounded-2xl border border-[#f1b8a8] bg-[#fff5f1] px-4 py-4">
               <div className="flex items-start gap-3">
@@ -292,9 +297,11 @@ export function NabisSyncAdminPanel() {
               className="mt-1 h-4 w-4 rounded border-[#aeb6c4] text-[#1d5eea] accent-[#1d5eea]"
             />
             <span>
-              <span className="block text-[15px] font-semibold text-[#1d1f23]">Mirror new Nabis retailers to CRM during manual retailer sync</span>
+              <span className="block text-[15px] font-semibold text-[#1d1f23]">{status.crmReconciliationMode ? 'Reconcile both provider feeds with Notion during manual retailer sync' : 'Mirror new Nabis retailers to CRM during manual retailer sync'}</span>
               <span className="mt-1 block text-sm text-[#5c6674]">
-                Daily cron already creates missing Dispensary Master List pages from Nabis. Turn this on only when manually running retailer sync and you want the same CRM mirroring.
+                {status.crmReconciliationMode
+                  ? 'The daily run checks Nabis and EMCANN Distru against Notion CRM and SYNC. This also includes reconciliation in a manual run.'
+                  : 'The daily run mirrors new Nabis retailers to the Dispensary Master List. Turn this on to include mirroring in a manual run.'}
               </span>
             </span>
           </label>
@@ -311,7 +318,9 @@ export function NabisSyncAdminPanel() {
             <SyncActionButton
               icon={<Store className="h-4 w-4" />}
               title={status.controls.retailers.label}
-              description={mirrorRetailersToCrm ? 'Refreshes local retailer records and creates missing CRM pages from Nabis.' : 'Refreshes local Nabis retailer records without CRM mirroring.'}
+              description={mirrorRetailersToCrm
+                ? status.crmReconciliationMode ? 'Refreshes local retailers and runs provider reconciliation.' : 'Refreshes local retailers and mirrors new Nabis stores to CRM.'
+                : 'Refreshes local Nabis retailer records without CRM mirroring.'}
               disabled={!status.controls.retailers.enabled || Boolean(runningModule)}
               loading={runningModule === status.controls.retailers.module}
               onClick={() => void runSync(status.controls.retailers.module, status.controls.retailers.label)}
@@ -404,4 +413,48 @@ function formatDateRange(start: string | null, end: string | null) {
   const startLabel = startDate && !Number.isNaN(startDate.getTime()) ? startDate.toLocaleDateString() : 'unknown';
   const endLabel = endDate && !Number.isNaN(endDate.getTime()) ? endDate.toLocaleDateString() : 'unknown';
   return `${startLabel} to ${endLabel}`;
+}
+
+const reconciliationIssueLabels: Record<RetailerCrmSummary['issues'][number]['reason'], string> = {
+  identity_conflict: 'Conflicting location or provider IDs',
+  insufficient_identity: 'Incomplete location details',
+  link_conflict: 'Conflicting Notion link',
+  write_failed: 'Notion write or readback failed',
+  batch_cutoff: 'Awaiting reconciliation',
+  missing_from_provider: 'Missing from current provider feed',
+  provider_site_ambiguous: 'Multiple eligible sites on one Distru company',
+};
+
+function RetailerCrmStatus({ summary, mode }: { summary: RetailerCrmSummary | null; mode: string }) {
+  return (
+    <div className="space-y-3 rounded-2xl border border-[#d6dae2] bg-[#f7f9fc] px-4 py-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-[15px] font-semibold">Notion retailer reconciliation</h3>
+        <Badge variant={summary?.error ? 'danger' : 'secondary'}>{mode === 'write' ? 'Write enabled' : 'Preview'}</Badge>
+      </div>
+      {summary ? (
+        <>
+          <p className="text-muted-foreground">{summary.mode === 'preview' ? 'Last preview' : 'Last write run'} {formatDateTime(summary.checkedAt)}</p>
+          {summary.error ? <p role="status" className="text-red-700">{summary.error}</p> : (
+            <p>Nabis {formatNumber(summary.nabisRead)} · EMCANN {formatNumber(summary.distruRead)} · Verified {formatNumber(summary.verified)} · Reconciled {formatNumber(summary.updated)}</p>
+          )}
+          {summary.issueCount ? (
+            <details>
+              <summary className="cursor-pointer font-medium">{formatNumber(summary.issueCount)} {summary.issueCount === 1 ? 'record needs' : 'records need'} attention</summary>
+              <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+                {summary.issues.map((issue, index) => (
+                  <li key={index} className="break-words border-t border-border pt-2">
+                    <span className="font-medium">{reconciliationIssueLabels[issue.reason]}</span>
+                    {issue.nabisLocationId ? <span className="ml-2">Nabis location {issue.nabisLocationId}</span> : null}
+                    {issue.nabisRetailerId && issue.nabisRetailerId !== issue.nabisLocationId ? <span className="ml-2">Nabis retailer {issue.nabisRetailerId}</span> : null}
+                    {issue.distruCompanyId ? <span className="ml-2">Distru company {issue.distruCompanyId}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </>
+      ) : <p className="text-muted-foreground">The first reconciliation run is pending.</p>}
+    </div>
+  );
 }

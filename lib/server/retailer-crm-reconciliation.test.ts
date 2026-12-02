@@ -64,6 +64,39 @@ describe('direct retailer CRM reconciliation', () => {
     expect(store.save).not.toHaveBeenCalled();
   });
 
+  it('preserves an existing name and address when the provider identity agrees', async () => {
+    const store = storage();
+    await reconcileRetailerPages({ ...store, retailers: [nabis] });
+    store.crm[0].name = 'Name chosen by the rep';
+    store.save.mockClear();
+
+    const result = await reconcileRetailerPages({ ...store, retailers: [nabis] });
+
+    expect(result.verified).toBe(1);
+    expect(store.crm[0].name).toBe('Name chosen by the rep');
+    expect(store.save).not.toHaveBeenCalled();
+  });
+
+  it('reviews a differently named record at the same exact site without creating a duplicate', async () => {
+    const store = storage();
+    await reconcileRetailerPages({ ...store, retailers: [nabis] });
+    store.save.mockClear();
+
+    const result = await reconcileRetailerPages({ ...store, retailers: [{ ...distru, name: 'Different name' }] });
+
+    expect(result.issues[0]?.reason).toBe('identity_conflict');
+    expect(store.save).not.toHaveBeenCalled();
+  });
+
+  it('reports required work in preview without writing', async () => {
+    const store = storage();
+
+    const result = await reconcileRetailerPages({ ...store, retailers: [nabis], maxChanges: 0 });
+
+    expect(result.issues).toContainEqual(expect.objectContaining({ reason: 'batch_cutoff', nabisLocationId: 'location-1' }));
+    expect(store.save).not.toHaveBeenCalled();
+  });
+
   it('resumes a partial write without creating another page', async () => {
     const store = storage();
     const save = store.save;
