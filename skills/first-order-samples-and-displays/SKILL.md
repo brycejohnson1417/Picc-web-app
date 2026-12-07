@@ -47,7 +47,7 @@ Rules:
 
 ### 3. Display units — per carried brand, when in stock
 
-For each carried brand, check the brand's display SKUs in Distru and add the in-stock display units at `priceBase: 0.01` with `isSample: true`, 1 unit per display SKU.
+For each carried brand, check the brand's display SKUs in Distru and add the in-stock display units at `priceBase: 0.01` with `isSample: true`, 1 unit per display SKU. (full search pagination per step 5 applies: a display SKU is only absent after every page has been pulled).
 
 - Prefer the brand's "Display" SKU over its "Tube Dummy/Display" SKU. Adding **both** is fine when both are in stock: the Display SKU is the priority, the Tube Dummy is the add-on.
 - If a brand's displays are all out of stock (`quantityAvailable` 0), skip that brand's displays and name them in the report as not added.
@@ -61,6 +61,7 @@ For each carried brand, check the brand's display SKUs in Distru and add the in-
 3. **Suggest the order.** Present the first purchase's order(s). Default to the **Net 30** order when the purchase is split COD / Net 30; say which one is the default and why. The rep confirms the target before any write. Never write before this confirmation.
 4. **Read the order.** `distru-get-sales-order` with line items and invoices included, on the target order and on its split sibling if there is one. Identify which of the seven sample brands are on the order and which 1G SKUs/strains were ordered per brand. Also inventory what is already there: every existing sample line (`isSample: true`) and every display SKU on any of the store's orders. That inventory drives the duplicate check.
 5. **Check stock.** `distru-search-products` for the sample SKUs, the Nom Nom SKUs, and the display SKUs. Use live `quantityAvailable`; never plan from a stale catalog copy.
+   - **Search pagination (Distru):** `distru-search-products` returns 10 results per page by default and paginates with `limit` and `cursor`; there is no `page` parameter. Any inventory conclusion, including that a SKU is out of stock or that no display SKU exists for a brand, requires pulling every page (use limit 50 and follow the cursor) until the number of results seen equals the search's totalCount. A first page is never the full catalog.
 6. **Present the plan.** One list: every line to be added (brand, SKU, strain, quantity, $0.01, sample), plus anything skipped and why (out of stock, brand not carried, already on the order). The rep confirms or edits.
 7. **Write.** `distru-mutate-sales-order` on the confirmed order, adding one row per sample/display line with `priceBase: 0.01` and `isSample: true`.
    - Stock handling: a product-only row holds no stock and is filled by the company's auto-fulfill at PROCESSING. For a SKU whose `inventoryTrackingMethod` is PACKAGE (Nom Nom is package-tracked), attach an in-stock package at the order's location via `distru-search-packages`; for BATCH-tracked SKUs use `distru-search-batches` if the order requires a batch. A package row sells the whole package, so never pass a quantity on a package row.
