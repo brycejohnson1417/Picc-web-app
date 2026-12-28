@@ -6,6 +6,7 @@ import { prisma } from '@/lib/db/prisma';
 import { ensureAccountIdentityMappings, resolveCanonicalAccountByIdentifiers } from '@/lib/server/account-identity';
 import { appendAuditEvent } from '@/lib/server/audit-log';
 import { ensureDispensaryCrmPageFromRetailer } from '@/lib/server/notion-crm-sync';
+import { runRetailerCrmProviderSync } from '@/lib/server/retailer-crm-provider-sync';
 import { ensureActivePolicySnapshot } from '@/lib/server/policy-snapshots';
 import { assessNabisIdentityLink, persistNabisIdentityConflict } from '@/lib/server/nabis-identity-conflicts';
 import { resolveLastSuccessfulSyncAt } from '@/lib/server/nabis-sync-status';
@@ -771,6 +772,7 @@ async function loadRetailersFromNabis() {
   const rows: ParsedRetailer[] = [];
   const feedLicensedLocationIds = new Set<string>();
   let page = 0;
+  let complete = false;
 
   while (page < MAX_RETAILER_PAGES) {
     if (page > 0) {
@@ -788,7 +790,11 @@ async function loadRetailersFromNabis() {
     const pageRows = rawRows.map(parseRetailerRow).filter((row): row is ParsedRetailer => Boolean(row));
     rows.push(...pageRows);
 
-    if (!rawRows.length || payload.nextPage == null || payload.nextPage <= page) {
+    if (payload.nextPage == null) {
+      complete = true;
+      break;
+    }
+    if (!rawRows.length || payload.nextPage <= page) {
       break;
     }
 
@@ -797,6 +803,7 @@ async function loadRetailersFromNabis() {
 
   return {
     rows,
+    complete,
     feedLicensedLocationIds: [...feedLicensedLocationIds],
   };
 }
@@ -1163,7 +1170,7 @@ async function upsertLocalAccountFromRetailer(
   retailer: ParsedRetailer,
   hasOrders: boolean,
   actor?: SyncActor,
-  options?: { syncCrm?: boolean },
+  options?: { syncCrm?: boolean; verifiedCrmPageId?: string },
 ) {
   const resolved =
     (await resolveCanonicalAccountByIdentifiers({
@@ -1233,8 +1240,14 @@ async function upsertLocalAccountFromRetailer(
   let notionPageId = account.notionPageId;
   const shouldSyncCrm = options?.syncCrm === true;
 
-  if (shouldSyncCrm && (changed || !account.notionPageId)) {
-    const notion = await ensureDispensaryCrmPageFromRetailer({
+  const verifiedCrmPageId = options?.verifiedCrmPageId;
+  if ((verifiedCrmPageId && verifiedCrmPageId !== account.notionPageId) || (shouldSyncCrm && (changed || !account.notionPageId))) {
+    const notion = verifiedCrmPageId ? {
+      pageId: verifiedCrmPageId,
+      created: false,
+      reviewRequired: Boolean(account.notionPageId && account.notionPageId !== verifiedCrmPageId),
+      reviewReason: 'page_owned_by_another_account' as const,
+    } : await ensureDispensaryCrmPageFromRetailer({
       licensedLocationId: retailer.licensedLocationId,
       nabisRetailerId: retailer.externalRetailerId,
       licenseNumber: retailer.licenseNumber,
@@ -1517,6 +1530,37 @@ async function syncNabisRetailersCore(orgId: string, integrationId: string, acto
   return withSyncRun({ orgId, integrationId, module: 'retailers', actor }, async () => {
     const loadedRetailers = await loadRetailersFromNabis();
     const retailers = loadedRetailers.rows;
+    const mode = process.env.RETAILER_CRM_SYNC_MODE?.trim();
+    const directMode = options?.syncCrm && (mode === 'preview' || mode === 'write') ? mode : null;
+    const reconciliation = directMode && loadedRetailers.complete && retailers.length > 0 ? await runRetailerCrmProviderSync(retailers.map((retailer) => ({
+      name: retailer.name,
+      address: [retailer.address1, retailer.address2, [retailer.city, retailer.state].filter(Boolean).join(', '), retailer.zipcode]
+        .filter(Boolean).join(', ').replace(/, (\d{5}(?:-\d{4})?)$/, ' $1'),
+      city: retailer.city ?? undefined,
+      license: retailer.licenseNumber ?? undefined,
+      nabisLocationId: retailer.licensedLocationId,
+      nabisRetailerId: retailer.externalRetailerId ?? retailer.licensedLocationId,
+      hasOrders: orderBackedStores.has(retailer.licensedLocationId),
+    })), directMode) : directMode ? {
+      summary: {
+        mode: directMode, checkedAt: new Date().toISOString(), nabisRead: retailers.length, distruRead: 0,
+        verified: 0, updated: 0, issues: [], issueCount: 0, error: 'Nabis did not return a complete, nonempty retailer feed',
+      },
+      crmIds: new Map<string, string>(),
+    } : null;
+    if (reconciliation) {
+      await markSyncCheckpoint({
+        orgId,
+        integrationId,
+        module: 'retailer_crm_reconciliation',
+        status: reconciliation.summary.error || reconciliation.summary.issues.some((issue) => issue.reason === 'write_failed')
+          ? IntegrationSyncStatus.ERROR : IntegrationSyncStatus.SUCCESS,
+        metadata: {
+          crmReconciliation: reconciliation.summary,
+          ...(reconciliation.summary.error ? { error: reconciliation.summary.error } : {}),
+        },
+      });
+    }
     const existingRetailers = await prisma.nabisRetailer.findMany({
       where: { orgId },
       select: { licensedLocationId: true },
@@ -1546,7 +1590,10 @@ async function syncNabisRetailersCore(orgId: string, integrationId: string, acto
         retailer,
         orderBackedStores.has(retailer.licensedLocationId),
         actor,
-        { syncCrm: options?.syncCrm === true },
+        {
+          syncCrm: options?.syncCrm === true && !directMode,
+          verifiedCrmPageId: directMode === 'write' ? reconciliation?.crmIds.get(retailer.licensedLocationId) : undefined,
+        },
       );
 
       const matchingCacheRows = await prisma.nabisRetailer.findMany({
@@ -1616,6 +1663,7 @@ async function syncNabisRetailersCore(orgId: string, integrationId: string, acto
         upserted,
         pruned: 0,
         staleRetailersRetained,
+        crmReconciliation: reconciliation?.summary ?? null,
       },
       recordsIn: retailers.length,
       recordsUpserted: upserted,
@@ -1623,7 +1671,8 @@ async function syncNabisRetailersCore(orgId: string, integrationId: string, acto
         retailers: retailers.length,
         prunedRetailers: 0,
         staleRetailersRetained,
-        crmMirrored: options?.syncCrm === true,
+        crmMirrored: options?.syncCrm === true && directMode !== 'preview' && !reconciliation?.summary.error,
+        ...(reconciliation ? { crmReconciliation: reconciliation.summary } : {}),
       },
     };
   });
