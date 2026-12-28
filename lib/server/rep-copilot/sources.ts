@@ -67,7 +67,7 @@ function pinToFacts(
     city: pin.city ?? null,
     state: pin.state ?? null,
     zipcode: (pin.locationAddress ?? '').match(/\b(\d{5})(?:-\d{4})?\b/)?.[1] ?? null,
-    neighborhood: null,
+    neighborhood: sync?.neighborhood ?? null,
     lat: pin.lat ?? null,
     lng: pin.lng ?? null,
     primaryContactName: null,
@@ -160,8 +160,8 @@ async function enrichStore(facts: StoreFacts): Promise<Partial<StoreFacts>> {
   };
 }
 
-async function getMonthlyHistory(facts: StoreFacts): Promise<MonthlyOrder[]> {
-  const detail = await loadTerritoryStoreDetail(facts.storeId);
+async function getMonthlyHistory(facts: StoreFacts, months: number): Promise<MonthlyOrder[]> {
+  const detail = await loadTerritoryStoreDetail(facts.storeId, months);
   if (!detail) return [];
   return (detail.analytics?.monthly ?? []).map((month) => ({
     month: month.month,

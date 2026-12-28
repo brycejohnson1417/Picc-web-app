@@ -29,7 +29,7 @@ import {
 export interface RepCopilotProviders {
   listStores: () => Promise<StoreFacts[]>;
   enrichStore?: (facts: StoreFacts) => Promise<Partial<StoreFacts>>;
-  getMonthlyHistory: (facts: StoreFacts) => Promise<MonthlyOrder[]>;
+  getMonthlyHistory: (facts: StoreFacts, months: number) => Promise<MonthlyOrder[]>;
   geocode: (origin: string) => Promise<{ lat: number; lng: number; label: string } | null>;
   distru: DistruBoundary;
   now: () => Date;
@@ -353,7 +353,7 @@ export function createRepCopilotService(providers: RepCopilotProviders) {
     }
     const facts = matches[0];
     const months = input.months ?? 12;
-    const history = (await providers.getMonthlyHistory(facts)).slice(-months);
+    const history = (await providers.getMonthlyHistory(facts, months)).slice(-months);
     const totalOrders = history.reduce((sum, month) => sum + month.orderCount, 0);
     const totalRevenue = history.reduce((sum, month) => sum + month.orderTotal, 0);
     const quiet = monthsQuiet(facts, providers.now());

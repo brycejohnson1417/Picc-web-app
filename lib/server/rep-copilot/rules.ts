@@ -134,7 +134,7 @@ export function areaMatches(facts: StoreFacts, area: string): boolean {
       const zip = (facts.zipcode ?? '').trim();
       return MANHATTAN_ZIP_PREFIXES.some((prefix) => zip.startsWith(prefix));
     }
-    return neighborhood.length > 0;
+    return !city && MANHATTAN_ZIP_PREFIXES.some(prefix => facts.zipcode?.startsWith(prefix));
   }
   if (target === 'brooklyn' || target === 'queens' || target === 'bronx' || target === 'staten island') {
     return city === target;

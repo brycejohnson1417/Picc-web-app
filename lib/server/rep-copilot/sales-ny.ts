@@ -50,6 +50,7 @@ export interface SyncFacts {
   carries: string[];
   displaysPresent: string[];
   displaysMissing: string[];
+  neighborhood: string | null;
   distruCompanyId: string | null;
   licenseNumber: string | null;
   nabisId: string | null;
@@ -256,6 +257,7 @@ export function parseSyncPage(page: NotionPage): { facts: SyncFacts; keys: strin
     carries,
     displaysPresent,
     displaysMissing,
+    neighborhood: propertyText(propertyByCandidates(properties, ['Neighborhood', 'Neighbourhood'])),
     distruCompanyId: propertyText(propertyByCandidates(properties, ['Distru Company ID'])),
     licenseNumber: propertyText(propertyByCandidates(properties, ['License Number'])),
     nabisId: propertyText(propertyByCandidates(properties, ['Nabis ID'])),

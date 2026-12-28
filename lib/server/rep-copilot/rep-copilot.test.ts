@@ -458,3 +458,20 @@ describe('provider wiring', () => {
     expect(getOpenInvoices).not.toHaveBeenCalled();
   });
 });
+
+it('preserves neighborhood evidence without treating other boroughs as Manhattan', async () => {
+  const { facts } = parseSyncPage({ id: 'test', properties: {
+    Neighborhood: { type: 'select', select: { name: 'Bushwick' } },
+  } } as never);
+  expect(facts.neighborhood).toBe('Bushwick');
+  const service = makeService([makeFacts({ neighborhood: facts.neighborhood, city: 'Brooklyn', zipcode: '11237' })]);
+  expect((await service.attackList({ area: 'Bushwick' })).total_ranked).toBe(1);
+  expect((await service.attackList({ area: 'Manhattan' })).total_ranked).toBe(0);
+});
+
+it('asks the history provider for all requested months', async () => {
+  const getMonthlyHistory = vi.fn(async () => []);
+  const service = makeService([makeFacts()], { getMonthlyHistory });
+  await service.orderHistory({ store_query: 'Test Store', months: 18 });
+  expect(getMonthlyHistory).toHaveBeenCalledWith(expect.anything(), 18);
+});

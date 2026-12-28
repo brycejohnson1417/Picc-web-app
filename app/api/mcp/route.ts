@@ -10,6 +10,8 @@
 // configured, every request is rejected. This is an approval-lane surface
 // under AGENTS.md; do not merge without the approval recorded on the PR.
 
+import { parseAttackInput } from '@/lib/server/rep-copilot/input';
+import { z } from 'zod';
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createDistruBoundary } from '@/lib/server/rep-copilot/distru';
@@ -103,7 +105,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         store_query: { type: 'string' },
-        months: { type: 'number', default: 12 },
+        months: { type: 'integer', minimum: 1, maximum: 120, default: 12 },
       },
       required: ['store_query'],
     },
@@ -172,12 +174,7 @@ async function callTool(name: ToolName, args: Record<string, unknown>) {
       return toolContent(result, !result.found);
     }
     case 'attack_list': {
-      const result = await service.attackList({
-        area: String(args.area ?? ''),
-        limit: typeof args.limit === 'number' ? args.limit : undefined,
-        offset: typeof args.offset === 'number' ? args.offset : undefined,
-        filters: (args.filters as Record<string, unknown> | undefined) ?? {},
-      });
+      const result = await service.attackList(parseAttackInput(args));
       return toolContent(result);
     }
     case 'route_top10': {
@@ -191,7 +188,7 @@ async function callTool(name: ToolName, args: Record<string, unknown>) {
     case 'order_history': {
       const result = await service.orderHistory({
         store_query: String(args.store_query ?? ''),
-        months: typeof args.months === 'number' ? args.months : undefined,
+        months: z.number().int().min(1).max(120).default(12).parse(args.months),
       });
       return toolContent(result, !result.found);
     }
@@ -255,6 +252,7 @@ export async function POST(request: Request) {
         return rpcError(id, -32601, `Method not found: ${method}`);
     }
   } catch (error) {
+    if (error instanceof z.ZodError) return rpcError(id, -32602, 'Invalid tool arguments');
     console.error('[rep-copilot] MCP tool call failed', error);
     return rpcError(id, -32603, 'Internal error while running the tool');
   }
