@@ -15,6 +15,7 @@ This directory is the **single source of truth** for the PICC sales team's skill
 | Skill | File | What it does |
 | --- | --- | --- |
 | First-Order Samples & Displays (Distru Skill) | [first-order-samples-and-displays/SKILL.md](first-order-samples-and-displays/SKILL.md) | Adds the standard first-order sample and display package to a new customer's first PICC order in Distru. |
+| Sample Box (Distru Skill) | [sample-box/SKILL.md](sample-box/SKILL.md) | Creates a standalone sample box order for a PICC lead or prospect store in Distru, held Pending under the do-not-pack owner until a rep claims and releases it. |
 
 ## How a new skill gets added
 
