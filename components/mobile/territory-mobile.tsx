@@ -26,6 +26,7 @@ import { useTerritoryOverlays } from '@/components/mobile/use-territory-overlays
 import { MapRenderBoundary } from '@/components/mobile/map-render-boundary';
 import type { GoogleMyMapsViewportBounds } from '@/lib/territory/google-my-maps-export';
 import { createRepColorMap, type PinColorMode } from '@/lib/territory/pin-colors';
+import { filterTerritoryMicrobusinesses } from '@/lib/territory/microbusiness';
 import type { PreferredPartnerFilter } from '@/lib/territory/preferred-partner';
 import type { TerritoryStorePin } from '@/lib/territory/types';
 import { getTerritoryMapSearchSuggestions } from '@/lib/territory/map-search-suggestions';
@@ -89,6 +90,8 @@ export function TerritoryMobile() {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [detailStoreId, setDetailStoreId] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [showMicrobusinesses, setShowMicrobusinesses] = useState(false);
+  const [draftShowMicrobusinesses, setDraftShowMicrobusinesses] = useState(false);
   const [showRouteOnly, setShowRouteOnly] = useState(false);
   const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
   const [selectedReps, setSelectedReps] = useState<string[]>([]);
@@ -263,6 +266,7 @@ export function TerritoryMobile() {
         : 'all',
     );
     setShowRouteOnly(Boolean(parsed.showRouteOnly));
+    setShowMicrobusinesses(parsed.showMicrobusinesses === true);
     setPinColorMode(parsed.pinColorMode === 'rep' || parsed.pinColorMode === 'follow-up-date' ? parsed.pinColorMode : 'status');
     setSavedFiltersAt(typeof parsed.savedAt === 'string' ? parsed.savedAt : null);
     toast.success('Loaded saved territory filters');
@@ -290,13 +294,10 @@ export function TerritoryMobile() {
   const boundaries = useMemo(() => boundariesQuery.data?.boundaries ?? [], [boundariesQuery.data?.boundaries]);
   const markers = useMemo(() => markersQuery.data?.markers ?? [], [markersQuery.data?.markers]);
   const storeById = useMemo(() => new Map(stores.map((store) => [store.id, store])), [stores]);
+  const visibleStores = useMemo(() => filterTerritoryMicrobusinesses(stores, showMicrobusinesses), [stores, showMicrobusinesses]);
   const mapStores = useMemo(() => {
-    let nextStores = stores;
-    if (showRouteOnly) {
-      nextStores = nextStores.filter((store) => routePlan.selectedStopIds.includes(store.id));
-    }
-    return nextStores;
-  }, [showRouteOnly, stores, routePlan.selectedStopIds]);
+    return showRouteOnly ? visibleStores.filter((store) => routePlan.selectedStopIds.includes(store.id)) : visibleStores;
+  }, [showRouteOnly, visibleStores, routePlan.selectedStopIds]);
 
   const listStores = useMemo(() => {
     if (lassoSelectedIds.length === 0) {
@@ -318,11 +319,11 @@ export function TerritoryMobile() {
       return;
     }
 
-    const nextIds = stores
+    const nextIds = visibleStores
       .filter((store) => pointInPolygon([store.lng, store.lat], lassoSelection.coordinates))
       .map((store) => store.id);
     setLassoSelectedIds(nextIds);
-  }, [lassoSelection, stores]);
+  }, [lassoSelection, visibleStores]);
 
   useEffect(() => {
     if (!focusedId) return;
@@ -451,10 +452,12 @@ export function TerritoryMobile() {
     noLastSampleDeliveryDate,
     sampleAccountTypeFilter,
     lastOrderDateFilter,
+    showMicrobusinesses,
   });
   const canVisualizeRoute = routePlan.selectedStopIds.length >= 2;
 
   function openFiltersSheet() {
+    setDraftShowMicrobusinesses(showMicrobusinesses);
     setDraftStatuses(selectedStatuses);
     setDraftReps(selectedReps);
     setDraftPppStatuses(selectedPppStatuses);
@@ -473,6 +476,7 @@ export function TerritoryMobile() {
   }
 
   function applyDraftFilters() {
+    setShowMicrobusinesses(draftShowMicrobusinesses);
     setSelectedStatuses(draftStatuses);
     setSelectedReps(draftReps);
     setSelectedPppStatuses(draftPppStatuses);
@@ -507,6 +511,7 @@ export function TerritoryMobile() {
       sampleAccountTypeFilter,
       lastOrderDateFilter,
       showRouteOnly,
+      showMicrobusinesses,
       pinColorMode,
       savedAt: new Date().toISOString(),
     };
@@ -533,6 +538,8 @@ export function TerritoryMobile() {
     setLastOrderDateFilter('all');
     setShowRouteOnly(false);
     setPinColorMode('status');
+    setShowMicrobusinesses(false);
+    setDraftShowMicrobusinesses(false);
     setDraftStatuses([]);
     setDraftReps([]);
     setDraftPppStatuses([]);
@@ -870,6 +877,8 @@ export function TerritoryMobile() {
       <StoreFilterSheet
         open={showFilters}
         onClose={() => setShowFilters(false)}
+        showMicrobusinesses={draftShowMicrobusinesses}
+        onSetShowMicrobusinesses={setDraftShowMicrobusinesses}
         statuses={storesQuery.data?.filters.statuses ?? []}
         reps={storesQuery.data?.filters.reps ?? []}
         pppStatuses={storesQuery.data?.filters.pppStatuses ?? []}
