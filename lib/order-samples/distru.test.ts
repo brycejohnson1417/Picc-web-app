@@ -39,3 +39,10 @@ describe('Distru sample catalog classification', () => {
     expect(classifySampleProduct({ ...candidate('EXAMPLE-ROLL | 1g Pre-roll'), unitType: { id: 'case', name: 'Case' } }, 15, policy).available).toBe(0);
   });
 });
+
+it('does not exempt larger packs or pairs of full grams', () => {
+  for (const label of ['1g 4-Pack', '1g 2-Pack', '.5g 4-Pack (1g)']) {
+    const item = candidate('CHOPSTICKS | Pre-roll | ' + label, null);
+    expect(classifySampleProduct(item, 20, { ...policy, preRollBrands: ['Chopsticks'] }).kind).toBe('other');
+  }
+});

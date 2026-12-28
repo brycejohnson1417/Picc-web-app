@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planSamples, type CatalogProduct, type SalesOrder, type SamplePolicy } from './plan';
+import { selectPurchase, planSamples, type CatalogProduct, type SalesOrder, type SamplePolicy } from './plan';
 
 const product = (id: string, brand: string, kind: CatalogProduct['kind'], available = 0): CatalogProduct =>
   ({ id, sku: id, name: id, brand, kind, available, strain: id });
@@ -80,4 +80,15 @@ describe('first-order sample plan', () => {
     const historic = order({ id: 'old', status: 'completed', rows: [row('unresolved', 1, true)] });
     expect(planSamples([order(), historic], catalog, false, policy).lines.some(line => line.kind === 'display')).toBe(false);
   });
+});
+
+it('checks the earlier target warehouse and preserves a source exclusion on that order', () => {
+  const net = order({ dueDate: '2026-12-25', locationId: 'net', rows: [row('roll', 1)] });
+  const cod = order({ id: 'other', number: 'SO-2', date: '2026-11-26', locationId: 'cod', editable: false });
+  const history = [cod, net];
+  const { current } = selectPurchase(history, new Map(catalog.map(item => [item.id, item])), policy);
+  expect(current).toBe(net);
+  expect(planSamples(history, catalog, false, policy).lines.find(line => line.productId === 'roll')?.quantity).toBe(5);
+  net.editable = false;
+  expect(planSamples(history, catalog, false, policy).lines).toEqual([]);
 });

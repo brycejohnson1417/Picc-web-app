@@ -58,27 +58,19 @@ export type SamplePolicy = {
 };
 export const keyOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-export function planSamples(history: SalesOrder[], catalog: CatalogProduct[], previousChannelPurchase: boolean, policy: SamplePolicy): SamplePreview {
+export function selectPurchase(history: SalesOrder[], products: ReadonlyMap<string, CatalogProduct>, policy: SamplePolicy) {
   const samplePrice = policy.unitPriceCents / 100;
-  const products = new Map(catalog.map(product => [product.id, product]));
   const relevant = history.filter(order => !['canceled', 'cancelled', 'merged'].includes(order.status));
   const commercial = relevant
     .filter(order => order.rows.some(row => !row.sample && row.quantity > 0 && row.price > samplePrice &&
       products.get(row.productId)?.kind !== 'display'))
     .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
   const first = commercial[0];
-  const blocked = (reason: string, target?: SalesOrder) => ({
-    order: target ? { number: target.number, status: target.status, url: target.url, date: target.date } : null,
-    reason, lines: [], skipped: [], unitPriceCents: policy.unitPriceCents });
-
-  if (!first) return blocked('No commercial order was found for this store location in Distru.');
-  if (previousChannelPurchase) return blocked('A purchase was recorded for this location in another channel. First-order samples are unavailable.', first);
   // A first purchase is often split into two orders, one COD and one Net 30.
   // Orders placed within a day of the first are that same purchase; anything
   // later is a second purchase, and the first-order moment has passed.
   const splitWindowMs = 24 * 60 * 60 * 1000;
   const group = commercial.filter(order => Date.parse(order.date) - Date.parse(first.date) <= splitWindowMs);
-  if (group.length < commercial.length) return blocked('An additional commercial order was found for this location. First-order samples are unavailable.', first);
   // Samples default to the Net 30 order of a split purchase: the order whose
   // due date falls well after its order date. A lone order is its own target.
   // A split with no Net 30 order is the rep's call, never a guess.
@@ -86,13 +78,29 @@ export function planSamples(history: SalesOrder[], catalog: CatalogProduct[], pr
     Date.parse(order.dueDate) - Date.parse(order.date) >= 20 * 24 * 60 * 60 * 1000)
     .sort((a, b) => (b.dueDate as string).localeCompare(a.dueDate as string));
   const current = net30[0] ?? (group.length === 1 ? group[0] : undefined);
+  return { relevant, first, group, current: group.length === commercial.length ? current : undefined,
+    hasReorder: group.length < commercial.length };
+}
+
+export function planSamples(history: SalesOrder[], catalog: CatalogProduct[], previousChannelPurchase: boolean, policy: SamplePolicy): SamplePreview {
+  const samplePrice = policy.unitPriceCents / 100;
+  const products = new Map(catalog.map(product => [product.id, product]));
+  const { relevant, first, group, current, hasReorder } = selectPurchase(history, products, policy);
+  const blocked = (reason: string, target?: SalesOrder) => ({
+    order: target ? { number: target.number, status: target.status, url: target.url, date: target.date } : null,
+    reason, lines: [], skipped: [], unitPriceCents: policy.unitPriceCents });
+
+  if (!first) return blocked('No commercial order was found for this store location in Distru.');
+  if (previousChannelPurchase) return blocked('A purchase was recorded for this location in another channel. First-order samples are unavailable.', first);
+  if (hasReorder) return blocked('An additional commercial order was found for this location. First-order samples are unavailable.', first);
   if (!current) return blocked('This first purchase is split across orders and none of them shows Net 30 terms. Pick the target order before adding samples.', first);
   const order = { number: current.number, status: current.status, url: current.url, date: current.date };
   if (!current.editable || !current.locationId) return blocked('The suggested order cannot accept sample lines. It must be an editable, pending order with a stock location.', current);
   const groupRows = group.flatMap(item => item.rows);
   if (groupRows.some(row => !products.has(row.productId))) return blocked('Distru could not identify every product on the suggested order.', current);
 
-  const existing = groupRows.reduce((totals, row) =>
+  const existing = group.filter(item => !item.locationId || item.locationId === current.locationId)
+    .flatMap(item => item.rows).reduce((totals, row) =>
     totals.set(row.productId, (totals.get(row.productId) ?? 0) + row.quantity), new Map<string, number>());
   const available = (product: CatalogProduct) => Math.max(0, Math.floor(product.available - (existing.get(product.id) ?? 0)));
   const mostStock = (a: CatalogProduct, b: CatalogProduct) => available(b) - available(a) || a.sku.localeCompare(b.sku);

@@ -22,3 +22,5 @@ Validation: RED domain tests, then lint, typecheck, tests, build and browser. Li
 
 ## Issue #235: Microbusiness pins
 Scope: identify microbusinesses from the existing CRM license and add an opt-in Territory filter and pin badge. No CRM, schema, API, or production data changes. PR #236 owns the filter sheet, Territory presentation, and focused tests. #215 is an older draft design review that explicitly must not merge; recheck overlap before delivery. Validate red/green, package verify, and Playwright.
+
+Review follow-up for #231 on fix/231-first-order-samples-policy. Own lib/order-samples/{plan,distru}{,.test}.ts. Share target selection and constrain the twin pack exception. No changes to mutation APIs, approval controls or pricing. Run RED examples first, then verify.

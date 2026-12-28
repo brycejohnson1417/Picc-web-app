@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { keyOf, type CatalogProduct, type SalesOrder, type SampleLine, type SamplePolicy } from './plan';
+import { keyOf, selectPurchase, type CatalogProduct, type SalesOrder, type SampleLine, type SamplePolicy } from './plan';
 
 export class SampleOrderError extends Error {
   constructor(message: string, readonly status = 409) { super(message); }
@@ -200,8 +200,10 @@ export function classifySampleProduct(product: z.infer<typeof productSchema>, av
   const labeledOneGram = /(?:^|[^.\d])1(?:\.0+)?\s*g\b/i.test(product.name);
   // Chopsticks is the standing exception: its unit is two 0.5g joints, the
   // brand's 1G equivalent, so its 2-pack is a single unit, not a multipack.
-  const multipack = /\b(?:[2-9]|\d{2,})[\s-]*(?:pack|pk)\b/i.test(product.name) &&
-    !(brand === 'Chopsticks' && (oneGram || labeledOneGram));
+  const packs = product.name.match(/\b(?:[2-9]|\d{2,})[\s-]*(?:pack|pk)\b/gi) ?? [];
+  const twin = brand === 'Chopsticks' && packs.length === 1 && packs[0].startsWith('2') &&
+    /(?:^|[^.\d])0?\.50*\s*g\b[\s-]*2[\s-]*(?:pack|pk)\b/i.test(product.name);
+  const multipack = packs.length > 0 && !twin;
   let kind: CatalogProduct['kind'] = 'other';
   if (/\bdisplays?\b/i.test(labels)) kind = 'display';
   else if (brand === policy.gummyBrand && /gumm/i.test(labels) && !/uninfused/i.test(labels)) {
@@ -286,8 +288,7 @@ export async function openDistruSampleOrders(store: StoreIdentity, policy: Sampl
     if (product) catalog.set(id, classifySampleProduct(product, 0, policy));
   }
 
-  const order = relevant.filter(item => item.rows.some(row => !row.sample && row.price > policy.unitPriceCents / 100 &&
-    row.quantity > 0 && catalog.get(row.productId)?.kind !== 'display')).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const { current: order } = selectPurchase(relevant, catalog, policy);
   if (order?.editable && order.locationId) {
     const source = z.object({ rows: z.array(z.object({ orderNumber: z.string() })), meta: z.object({ truncated: z.boolean() }) })
       .parse(await client.tool('distru-report-sales-orders', { rowsPer: 'ORDER', search: order.number, orderSources: ['LEAFLINK'] }));
