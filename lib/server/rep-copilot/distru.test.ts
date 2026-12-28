@@ -112,3 +112,52 @@ describe('Distru boundary (unconfigured)', () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 });
+describe('invoice identity protection', () => {
+  it('does not search invoices without an exact company ID', async () => {
+    const fetchFn = mcpFetch([{ invoiceNumber: 'INV', balance: 100 }]);
+    const b = createDistruBoundary({ DISTRU_MCP_API_KEY: FAKE_MCP_KEY }, fetchFn as never, () => NOW);
+    expect(
+      await b.getOpenInvoices({
+        distruCompanyId: null,
+        storeName: 'Shared Name',
+      }),
+    ).toBeNull();
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+  it('never returns a different company invoice from a name search', async () => {
+    const b = createDistruBoundary(
+      { DISTRU_MCP_API_KEY: FAKE_MCP_KEY },
+      mcpFetch([{ company_id: 'other', invoiceNumber: 'INV', balance: 100 }]) as never,
+      () => NOW,
+    );
+    expect(
+      await b.getOpenInvoices({
+        distruCompanyId: 'target',
+        storeName: 'Shared Name',
+      }),
+    ).toBeNull();
+  });
+});
+
+it('rejects marketplace orders for a different customer', async () => {
+  const api = createDistruBoundary({ DISTRU_MCP_API_KEY: FAKE_MCP_KEY },
+    mcpFetch([{ customer: { id: 'other' }, channel: 'marketplace' }]) as never, () => NOW);
+  expect(await api.getMarketplaceOrders({ distruCompanyId: 'target', storeName: 'Shared' })).toBeNull();
+});
+
+it('keeps only exact customer IDs when REST returns same-name invoices', async () => {
+  const fetchFn = vi.fn(async () => jsonResponse({ data: ['other', 'target'].map(company_id =>
+    ({ company_id, company_name: 'Shared', invoice_number: company_id, balance: 10 })) }));
+  const api = createDistruBoundary({ DISTRU_API_TOKEN: FAKE_REST_TOKEN }, fetchFn as never, () => NOW);
+  const result = await api.getOpenInvoices({ distruCompanyId: 'target', storeName: 'Shared' });
+  expect(result?.data.map(row => row.invoice_number)).toEqual(['target']);
+});
+
+it('accepts the requested customer and ignores conflicting identifiers', async () => {
+  const api = createDistruBoundary({ DISTRU_MCP_API_KEY: FAKE_MCP_KEY }, mcpFetch([
+    { customer: { id: 'target' }, companyId: 'other', channel: 'marketplace' },
+    { customer: { id: 'target' }, channel: 'marketplace' },
+  ]) as never, () => NOW);
+  const result = await api.getMarketplaceOrders({ distruCompanyId: 'target', storeName: 'Shared' });
+  expect(result?.data.count).toBe(1);
+});

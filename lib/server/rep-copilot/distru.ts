@@ -236,11 +236,25 @@ export function createDistruBoundary(
     return null;
   }
 
+  // Names are search hints only. Never attribute another customer's data
+  // to this account, including when two identity fields disagree.
+  function customerRows(payload: unknown, id: string) {
+    const matches = rowsFrom(payload).filter(row => {
+      const ids = [row.customerId, row.customer_id, (row.customer as { id?: unknown })?.id,
+        row.companyId, row.company_id, (row.company as { id?: unknown })?.id].filter(value => value != null);
+      return ids.length > 0 && ids.every(value => value === id);
+    });
+    if (!matches.length) throw new Error('No verified customer rows');
+    return matches;
+  }
+
   async function getOpenInvoices(input: {
     distruCompanyId: string | null;
     storeName: string;
   }): Promise<DistruResult<DistruOpenInvoice[]> | null> {
-    const cacheKey = `invoices:${input.distruCompanyId ?? input.storeName}`;
+    const id = input.distruCompanyId?.trim();
+    if (!id) return null;
+    const cacheKey = `invoices:${id}`;
     const hit = cached<DistruResult<DistruOpenInvoice[]>>(cacheKey);
     if (hit) return hit;
     const asOf = now().toISOString();
@@ -250,7 +264,7 @@ export function createDistruBoundary(
           'distru-search-invoices',
           toolArgs({ search: input.storeName, limit: 50 }),
         );
-        const invoices = rowsFrom(payload)
+        const invoices = customerRows(payload, id)
           .map((row) => {
             const balance = num(row.balance) ?? num(row.amountDue) ?? num(row.total) ?? 0;
             const due = str(row.dueDate) ?? str(row.due_date);
@@ -272,20 +286,13 @@ export function createDistruBoundary(
     if (restToken) {
       try {
         const payload = await restGet('/invoices');
-        const invoices = rowsFrom(payload)
+        const invoices = customerRows(payload, id)
           .map((row) => ({
             invoice_number: str(row.invoice_number) ?? str(row.number) ?? str(row.id) ?? 'unknown',
             amount: num(row.balance) ?? num(row.amount_due) ?? 0,
             days_overdue: num(row.days_overdue) ?? 0,
-            company: str(row.company_name) ?? str(row.company_id),
           }))
-          .filter(
-            (inv) =>
-              inv.amount > 0 &&
-              (input.distruCompanyId
-                ? inv.company === input.distruCompanyId || inv.company === input.storeName
-                : inv.company === input.storeName),
-          )
+          .filter(inv => inv.amount > 0)
           .map(({ invoice_number, amount, days_overdue }) => ({ invoice_number, amount, days_overdue }));
         return store(cacheKey, { data: invoices, asOf, transport: 'rest' as const });
       } catch (error) {
@@ -299,7 +306,9 @@ export function createDistruBoundary(
     distruCompanyId: string | null;
     storeName: string;
   }): Promise<DistruResult<{ count: number; latestDate: string | null }> | null> {
-    const cacheKey = `marketplace:${input.distruCompanyId ?? input.storeName}`;
+    const id = input.distruCompanyId?.trim();
+    if (!id) return null;
+    const cacheKey = `marketplace:${id}`;
     const hit = cached<DistruResult<{ count: number; latestDate: string | null }>>(cacheKey);
     if (hit) return hit;
     const asOf = now().toISOString();
@@ -309,7 +318,7 @@ export function createDistruBoundary(
           'distru-search-sales-orders',
           toolArgs({ search: input.storeName, limit: 50 }),
         );
-        const rows = rowsFrom(payload).filter((row) => {
+        const rows = customerRows(payload, id).filter((row) => {
           const channel = (str(row.channel) ?? str(row.source) ?? str(row.orderType) ?? '').toLowerCase();
           return channel.includes('marketplace') || channel.includes('commerce') || channel.includes('menu');
         });
