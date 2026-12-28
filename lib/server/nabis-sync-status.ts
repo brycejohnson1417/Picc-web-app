@@ -2,12 +2,14 @@ import 'server-only';
 
 import { IntegrationProvider, IntegrationSyncStatus } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
+import type { RetailerCrmSummary } from '@/lib/server/retailer-crm-provider-sync';
 
-const NABIS_STATUS_MODULES = ['retailers', 'orders', 'orders_reconcile', 'orders_historical_backfill', 'nabis_global_sync_lease'] as const;
+const NABIS_STATUS_MODULES = ['retailers', 'retailer_crm_reconciliation', 'orders', 'orders_reconcile', 'orders_historical_backfill', 'nabis_global_sync_lease'] as const;
 
 type NabisStatusModule = (typeof NABIS_STATUS_MODULES)[number];
 
 type CheckpointMetadata = {
+  crmReconciliation?: RetailerCrmSummary;
   error?: unknown;
   lastSuccessfulSyncAt?: unknown;
   activeModule?: unknown;
@@ -226,6 +228,9 @@ export async function getNabisAdminSyncStatus(orgId: string) {
       latestOrderCreatedAt: isoOrNull(latestOrder?.orderCreatedDate),
     },
     modules,
+    crmReconciliationMode: ['preview', 'write'].includes(process.env.RETAILER_CRM_SYNC_MODE?.trim() ?? '')
+      ? process.env.RETAILER_CRM_SYNC_MODE?.trim() : null,
+    crmReconciliation: metadataObject(checkpoints.get('retailer_crm_reconciliation')?.metadata).crmReconciliation ?? null,
     latestError: latestErrorRun
       ? {
           module: latestErrorRun.module,
