@@ -212,7 +212,7 @@ export function createRepCopilotService(providers: RepCopilotProviders) {
       },
       why_stopped: facts.whyStopped,
       marketplace_orders: marketplaceOrders,
-      action_plan: buildActionPlan(planFacts, now),
+      action_plan: buildActionPlan(planFacts, now, catalog),
       sources,
     };
   }
@@ -232,7 +232,12 @@ export function createRepCopilotService(providers: RepCopilotProviders) {
     let facts = matches[0];
     if (providers.enrichStore) {
       const enrichment = await providers.enrichStore(facts).catch(() => null);
-      if (enrichment) facts = { ...facts, ...enrichment };
+      if (enrichment) facts = {
+        ...facts, ...enrichment,
+        lastOrderAmount: facts.lastOrderAmount ?? enrichment.lastOrderAmount ?? null,
+        lastOrderDate: facts.lastOrderDate ?? enrichment.lastOrderDate ?? null,
+        lastSampleDate: facts.lastSampleDate ?? enrichment.lastSampleDate ?? null,
+      };
     }
     return { found: true as const, report: await buildReport(facts) };
   }

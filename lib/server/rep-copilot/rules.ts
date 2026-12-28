@@ -47,7 +47,7 @@ export function missingSkus(facts: StoreFacts, catalog: string[] = PRODUCT_CATAL
  * (e) good payer: pitch the 25 percent one-day-a-week sale day;
  * (f) not on Headset: get them on Headset (required by the PRD fixture).
  */
-export function buildActionPlan(facts: StoreFacts, now: Date): ActionItem[] {
+export function buildActionPlan(facts: StoreFacts, now: Date, catalog: string[] = PRODUCT_CATALOG): ActionItem[] {
   const items: Omit<ActionItem, 'priority'>[] = [];
 
   if (isPaymentRequired(facts)) {
@@ -70,13 +70,13 @@ export function buildActionPlan(facts: StoreFacts, now: Date): ActionItem[] {
     }
   }
 
-  const missing = missingSkus(facts);
-  if (missing.length > 0 && missing.length < PRODUCT_CATALOG.length) {
+  const missing = missingSkus(facts, catalog);
+  if (missing.length > 0 && missing.length < catalog.length) {
     items.push({
       action: 'Push the lines they do not carry',
       detail: `Missing: ${missing.join(', ')}.`,
     });
-  } else if (missing.length === PRODUCT_CATALOG.length && facts.pinKind !== 'lead') {
+  } else if (missing.length === catalog.length && facts.pinKind !== 'lead') {
     items.push({
       action: 'Push the lines they do not carry',
       detail: `They carry none of the current catalog. Lead with the core lines: ${missing.slice(0, 6).join(', ')}.`,

@@ -475,3 +475,27 @@ it('asks the history provider for all requested months', async () => {
   await service.orderHistory({ store_query: 'Test Store', months: 18 });
   expect(getMonthlyHistory).toHaveBeenCalledWith(expect.anything(), 18);
 });
+
+it('keeps known order facts while filling missing values from detail', async () => {
+  const result = await makeService([makeFacts({ lastOrderAmount: 0, lastOrderDate: '2026-10-01', lastSampleDate: null })], {
+    enrichStore: async () => ({ lastOrderAmount: 99, lastOrderDate: '2025-02-01', lastSampleDate: '2026-10-02' }),
+  }).storeReport({ store_query: 'Test Store' });
+  if (!result.found) throw new Error('missing fixture');
+  expect(result.report.last_order).toEqual({ amount: 0, date: '2026-10-01' });
+});
+
+it('uses the same catalog for the action plan and report', async () => {
+  const result = await makeService([dailyGreenFacts()], {
+    distru: {
+      ...nullDistru,
+      getCatalog: async () => ({
+        data: [{ name: 'SMACK 1G', sku: null, available: 1 }],
+        asOf: NOW.toISOString(),
+        transport: 'rest',
+      }),
+    },
+  }).storeReport({ store_query: 'The Daily Green' });
+  if (!result.found) throw new Error('missing fixture');
+  expect(result.report.missing_skus).toEqual([]);
+  expect(result.report.action_plan.some((x) => x.action === 'Push the lines they do not carry')).toBe(false);
+});
