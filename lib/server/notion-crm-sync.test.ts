@@ -33,6 +33,7 @@ describe('Notion CRM retailer mirroring', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     process.env = originalEnv;
   });
@@ -66,18 +67,50 @@ describe('Notion CRM retailer mirroring', () => {
     });
   });
 
-  it('creates a CRM page only when no Licensed Location ID match exists', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockImplementationOnce(() => jsonResponse({ results: [] }))
-      .mockImplementationOnce(() => jsonResponse({ results: [] }))
-      .mockImplementationOnce(() => jsonResponse({ results: [] }))
-      .mockImplementationOnce(() => jsonResponse({ results: [] }))
-      .mockImplementationOnce((url: string, init: RequestInit) => {
-        expect(url).toBe('https://api.notion.com/v1/pages');
-        expect(init.method).toBe('POST');
-        return jsonResponse({ id: 'created-page-id' });
+  it('creates a CRM page against the current schema with optional columns absent', async () => {
+    const propertyTypes: Record<string, string> = {
+      'Dispensary Name': 'title',
+      'Licensed Location ID': 'rich_text',
+      'Nabis Retailer ID': 'rich_text',
+      'License Number': 'rich_text',
+      City: 'rich_text',
+      'Full Address': 'rich_text',
+      'Account Status': 'status',
+    };
+    const databaseUrl = 'https://api.notion.com/v1/databases/master-list-db';
+    const fetchMock = vi.fn().mockImplementation((url: string, init: RequestInit) => {
+      if (url === databaseUrl) {
+        return jsonResponse({
+          properties: Object.fromEntries(Object.entries(propertyTypes).map(([name, type]) => [name, { type }])),
+        });
+      }
+      const body = JSON.parse(String(init.body));
+      if (url === databaseUrl + '/query') {
+        const filters = body.filter.and ?? [body.filter];
+        const unsupported = filters.find((filter: { property: string }) => !propertyTypes[filter.property]);
+        if (unsupported) {
+          return Promise.resolve(new Response(JSON.stringify({
+            message: 'Could not find property with name or id: ' + unsupported.property,
+          }), { status: 400 }));
+        }
+        if (body.filter.and) {
+          expect(filters).toEqual([
+            { property: 'Dispensary Name', title: { equals: 'Nabis Store' } },
+            { property: 'City', rich_text: { equals: 'Brooklyn' } },
+          ]);
+        }
+        return jsonResponse({ results: [] });
+      }
+
+      expect(url).toBe('https://api.notion.com/v1/pages');
+      expect(init.method).toBe('POST');
+      expect(Object.keys(body.properties).sort()).toEqual(Object.keys(propertyTypes).sort());
+      expect(body.properties['Full Address']).toMatchObject({
+        rich_text: [{ text: { content: '1 Main St, Brooklyn, NY, 11201' } }],
       });
+      expect(body.properties['Account Status']).toEqual({ status: { name: 'Customer' } });
+      return jsonResponse({ id: 'created-page-id' });
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     const result = await ensureDispensaryCrmPageFromRetailer(retailerInput());
@@ -87,6 +120,47 @@ describe('Notion CRM retailer mirroring', () => {
       created: true,
       updated: false,
       skippedExisting: false,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+
+  it.each([
+    {
+      city: 'Brooklyn',
+      locationFilters: [{ property: 'City', rich_text: { equals: 'Brooklyn' } }],
+    },
+    {
+      city: null,
+      locationFilters: [{ property: 'Full Address', rich_text: { ends_with: '11201' } }],
+    },
+  ])('keeps duplicate review active when City is $city and Zipcode is absent', async ({ city, locationFilters }) => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(() => jsonResponse({ results: [] }))
+      .mockImplementationOnce(() => jsonResponse({ results: [] }))
+      .mockImplementationOnce(() => jsonResponse({ results: [] }))
+      .mockImplementationOnce(() => jsonResponse({
+        properties: { City: { type: 'rich_text' }, 'Full Address': { type: 'rich_text' } },
+      }))
+      .mockImplementationOnce((url: string, init: RequestInit) => {
+        expect(url).toBe('https://api.notion.com/v1/databases/master-list-db/query');
+        expect(JSON.parse(String(init.body)).filter).toEqual({
+          and: [
+            { property: 'Dispensary Name', title: { equals: 'Nabis Store' } },
+            ...locationFilters,
+          ],
+        });
+        return jsonResponse({ results: [{ id: 'name-location-conflict-page-id' }] });
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await ensureDispensaryCrmPageFromRetailer({ ...retailerInput(), city });
+
+    expect(result).toMatchObject({
+      pageId: 'name-location-conflict-page-id',
+      created: false,
+      reviewRequired: true,
+      reviewReason: 'name_location_conflict',
     });
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });

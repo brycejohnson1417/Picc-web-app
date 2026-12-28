@@ -13,6 +13,8 @@ type NotionQueryResponse = {
   results?: NotionPage[];
 };
 
+type MasterListProperties = Record<string, { type: string }>;
+
 type CrmReviewReason = 'nabis_retailer_id_conflict' | 'license_conflict' | 'name_location_conflict';
 
 interface CrmRetailerSyncInput {
@@ -130,7 +132,7 @@ async function findMasterListPageByLicensedLocationId(licensedLocationId: string
   return findMasterListPageByRichText('Licensed Location ID', licensedLocationId);
 }
 
-async function findPotentialDuplicateForReview(input: CrmRetailerSyncInput) {
+async function findIdentityConflictForReview(input: CrmRetailerSyncInput) {
   const nabisRetailerMatch = await findMasterListPageByRichText('Nabis Retailer ID', input.nabisRetailerId);
   if (nabisRetailerMatch) {
     return {
@@ -147,53 +149,40 @@ async function findPotentialDuplicateForReview(input: CrmRetailerSyncInput) {
     };
   }
 
+  return null;
+}
+
+async function findNameLocationConflictForReview(input: CrmRetailerSyncInput, schema: MasterListProperties) {
   const name = compactText(input.name);
-  const city = compactText(input.city);
-  const zipcode = compactText(input.zipcode);
-  if (!name || (!city && !zipcode)) {
+  if (!name) {
     return null;
   }
 
-  const andFilters: Record<string, unknown>[] = [
-    {
-      property: 'Dispensary Name',
-      title: {
-        equals: name,
-      },
-    },
-  ];
+  const locationFilters: Record<string, unknown>[] = [];
+  const city = compactText(input.city);
+  const zipcode = compactText(input.zipcode);
 
-  if (city) {
-    andFilters.push({
-      property: 'City',
-      rich_text: {
-        equals: city,
-      },
-    });
+  if (city && schema.City?.type === 'rich_text') {
+    locationFilters.push({ property: 'City', rich_text: { equals: city } });
   }
 
-  if (zipcode) {
-    andFilters.push({
-      property: 'Zipcode',
-      rich_text: {
-        equals: zipcode,
-      },
-    });
+  if (zipcode && schema.Zipcode?.type === 'rich_text') {
+    locationFilters.push({ property: 'Zipcode', rich_text: { equals: zipcode } });
+  } else if (zipcode && locationFilters.length === 0 && schema['Full Address']?.type === 'rich_text') {
+    locationFilters.push({ property: 'Full Address', rich_text: { ends_with: zipcode } });
   }
 
-  const nameLocationMatch = await queryMasterList({
-    and: andFilters,
+  if (locationFilters.length === 0) {
+    return null;
+  }
+
+  const page = await queryMasterList({
+    and: [{ property: 'Dispensary Name', title: { equals: name } }, ...locationFilters],
   });
-
-  return nameLocationMatch
-    ? {
-        page: nameLocationMatch,
-        reason: 'name_location_conflict' as const,
-      }
-    : null;
+  return page ? { page, reason: 'name_location_conflict' as const } : null;
 }
 
-function buildRetailerProperties(input: CrmRetailerSyncInput, options?: { includeAccountStatus?: boolean }) {
+function buildRetailerProperties(input: CrmRetailerSyncInput, schema: MasterListProperties) {
   const properties: Record<string, unknown> = {
     'Dispensary Name': asTitle(input.name),
   };
@@ -208,21 +197,37 @@ function buildRetailerProperties(input: CrmRetailerSyncInput, options?: { includ
   maybeSet('Licensed Location ID', input.licensedLocationId);
   maybeSet('Nabis Retailer ID', input.nabisRetailerId ?? input.licensedLocationId);
   maybeSet('License Number', input.licenseNumber);
-  maybeSet('DBA', input.doingBusinessAs);
-  maybeSet('Address 1', input.address1);
-  maybeSet('City', input.city);
-  maybeSet('Zipcode', input.zipcode);
-  maybeSet('Full Address', fullAddress(input));
-
-  if (options?.includeAccountStatus) {
-    properties['Account Status'] = {
-      status: {
-        name: input.hasOrders ? 'Customer' : 'Lead - Cold',
-      },
-    };
+  const optionalRichText = {
+    DBA: input.doingBusinessAs,
+    'Address 1': input.address1,
+    City: input.city,
+    Zipcode: input.zipcode,
+    'Full Address': fullAddress(input),
+  };
+  for (const [property, value] of Object.entries(optionalRichText)) {
+    if (schema[property]?.type === 'rich_text') {
+      maybeSet(property, value);
+    }
   }
 
+  properties['Account Status'] = {
+    status: {
+      name: input.hasOrders ? 'Customer' : 'Lead - Cold',
+    },
+  };
+
   return properties;
+}
+
+function needsDuplicateReview(conflict: { page: NotionPage; reason: CrmReviewReason }): CrmRetailerSyncResult {
+  return {
+    pageId: conflict.page.id,
+    created: false,
+    updated: false,
+    skippedExisting: false,
+    reviewRequired: true,
+    reviewReason: conflict.reason,
+  };
 }
 
 export async function ensureDispensaryCrmPageFromRetailer(input: CrmRetailerSyncInput): Promise<CrmRetailerSyncResult> {
@@ -234,25 +239,25 @@ export async function ensureDispensaryCrmPageFromRetailer(input: CrmRetailerSync
       : null) ?? (await findMasterListPageByLicensedLocationId(input.licensedLocationId));
 
   if (!existing) {
-    const potentialDuplicate = await findPotentialDuplicateForReview(input);
-    if (potentialDuplicate) {
-      return {
-        pageId: potentialDuplicate.page.id,
-        created: false,
-        updated: false,
-        skippedExisting: false,
-        reviewRequired: true,
-        reviewReason: potentialDuplicate.reason,
-      };
+    const identityConflict = await findIdentityConflictForReview(input);
+    if (identityConflict) {
+      return needsDuplicateReview(identityConflict);
+    }
+
+    const databaseId = requiredEnv('NOTION_MASTER_LIST_DATABASE_ID');
+    const { properties: schema } = await notionRequest<{ properties: MasterListProperties }>(`/databases/${databaseId}`);
+    const nameLocationConflict = await findNameLocationConflictForReview(input, schema);
+    if (nameLocationConflict) {
+      return needsDuplicateReview(nameLocationConflict);
     }
 
     const created = await notionRequest<NotionPage>('/pages', {
       method: 'POST',
       body: JSON.stringify({
         parent: {
-          database_id: requiredEnv('NOTION_MASTER_LIST_DATABASE_ID'),
+          database_id: databaseId,
         },
-        properties: buildRetailerProperties(input, { includeAccountStatus: true }),
+        properties: buildRetailerProperties(input, schema),
       }),
     });
 
