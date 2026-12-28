@@ -253,7 +253,7 @@ export function createTerritoryStoreDetailService(deps: TerritoryStoreDetailServ
     };
   }
 
-  async function loadStoreNabisOrderSummary(store: TerritoryStorePin) {
+  async function loadStoreNabisOrderSummary(store: TerritoryStorePin, months = 6) {
     const account = await findMatchedAccountForStore(store);
 
     const orFilters: Prisma.NabisOrderWhereInput[] = [];
@@ -297,8 +297,8 @@ export function createTerritoryStoreDetailService(deps: TerritoryStoreDetailServ
     });
 
     const now = new Date();
-    const monthStarts = Array.from({ length: 6 }, (_, index) => {
-      const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - index), 1));
+    const monthStarts = Array.from({ length: months }, (_, index) => {
+      const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (months - 1 - index), 1));
       return start;
     });
 
@@ -392,7 +392,7 @@ export function createTerritoryStoreDetailService(deps: TerritoryStoreDetailServ
     }));
   }
 
-  async function loadTerritoryStoreDetail(storeId: string): Promise<TerritoryStoreDetailResponse> {
+  async function loadTerritoryStoreDetail(storeId: string, months = 6): Promise<TerritoryStoreDetailResponse> {
     const snapshot = await deps.getTerritorySnapshot();
     const foundStore = (await deps.loadTerritoryStoreFromReadModel(storeId)) ?? (await deps.resolveStoreByIdentifier(snapshot.stores, storeId));
     if (!foundStore) {
@@ -458,7 +458,7 @@ export function createTerritoryStoreDetailService(deps: TerritoryStoreDetailServ
         productTracking: null,
         displayTracking: null,
       })),
-      loadStoreNabisOrderSummary(store).catch(() => ({
+      loadStoreNabisOrderSummary(store, months).catch(() => ({
         matchedAccountId: null as string | null,
         matchedBy: 'identifier' as const,
         monthly: [] as Array<{ month: string; orderCount: number; orderTotal: number; revenue: number }>,

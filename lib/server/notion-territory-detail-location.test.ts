@@ -32,6 +32,8 @@ it('keeps account detail and its navigation coordinates on the canonical address
     contactsSnapshotKey: 'contacts', normalizeCachedContacts: () => [], normalizePageId: value => value,
   });
   const detail = await service.loadTerritoryStoreDetail('store-1');
+  expect(detail.analytics?.monthly).toHaveLength(6);
+  expect((await service.loadTerritoryStoreDetail('store-1', 12)).analytics?.monthly).toHaveLength(12);
   expect(detail.store).toMatchObject({ lat: 42.65, lng: -73.75,
     locationLabel: canonical.locationLabel, locationAddress: canonical.locationAddress,
     locationSource: 'google-address-cache', locationPrecision: 'address', city: 'Albany',
