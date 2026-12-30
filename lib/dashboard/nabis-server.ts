@@ -167,12 +167,15 @@ async function loadCachedTerritoryStores() {
   };
 }
 
-async function loadDistruReport(input: { start: string; end: string; includeDistru?: boolean }) {
+async function loadDistruReport(
+  input: { start: string; end: string; includeDistru?: boolean },
+  readReport: typeof readDistruDashboardOrderReport,
+) {
   if (!input.includeDistru) {
     return { rows: null, readAt: null, warning: 'EMCANN Distru is unavailable for this session.' };
   }
   try {
-    const rows = await readDistruDashboardOrderReport(
+    const rows = await readReport(
       input.start < '2020-01-01' ? input.start : '2020-01-01', input.end,
     );
     return { rows: normalizeDistruDashboardOrders(rows, formatNabisSalesRep), readAt: new Date().toISOString(), warning: null };
@@ -192,7 +195,7 @@ export async function getDashboardPayload(input: {
   forceRefresh?: boolean;
   includeDistru?: boolean;
   actor?: { clerkUserId?: string | null; email?: string | null };
-}) {
+}, dependencies = { readDistruReport: readDistruDashboardOrderReport }) {
   const orderWhere = {
     orgId: input.orgId,
     orderCreatedDate: {
@@ -206,7 +209,7 @@ export async function getDashboardPayload(input: {
     })),
   };
 
-  const distruReport = loadDistruReport(input);
+  const distruReport = loadDistruReport(input, dependencies.readDistruReport);
 
   const rows = await prisma.nabisOrder.findMany({
     where: {
