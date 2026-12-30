@@ -312,3 +312,39 @@ export async function openDistruSampleOrders(store: StoreIdentity, policy: Sampl
     },
   };
 }
+
+/** Read-only, identity-verified EMCANN NY dashboard report, using the existing server credential. */
+export async function readDistruDashboardOrderReport(start: string, end: string) {
+  const client = await connectDistru();
+  const schema = z.object({
+    salesOrderId: z.string().min(1), orderNumber: z.string(), orderDate: z.string(),
+    deliveryDate: z.string().nullable(), status: z.string(), recordOnly: z.boolean(),
+    customer: z.string().nullable(), customerId: z.string().nullable(), total: z.string(), owner: z.string().nullable(),
+  });
+  const rows: Array<z.infer<typeof schema>> = [];
+  let cursor: string | undefined;
+  const seenCursors = new Set<string>();
+  let expectedCount: number | undefined;
+  // An explicit range is required for every page; the provider's default report
+  // excludes canceled and merged orders and returns net-of-return header totals.
+  for (let page = 0; page < 20; page++) {
+    const result = z.object({
+      rows: z.array(schema),
+      nextCursor: z.string().nullish(),
+      meta: z.object({ truncated: z.boolean(), totalRowCount: z.number().int().nonnegative() }),
+    }).parse(await client.tool('distru-report-sales-orders', {
+      rowsPer: 'ORDER', orderDatetime: { start, end }, maxRowsLimit: 2500, ...(cursor ? { cursor } : {}),
+    }));
+    expectedCount ??= result.meta.totalRowCount;
+    if (expectedCount !== result.meta.totalRowCount) throw new Error('Distru report count changed during pagination');
+    rows.push(...result.rows);
+    if (!result.meta.truncated) {
+      if (rows.length !== expectedCount) throw new Error('Distru report rows are incomplete');
+      return rows;
+    }
+    cursor = result.nextCursor ?? undefined;
+    if (!cursor || seenCursors.has(cursor) || result.rows.length === 0) break;
+    seenCursors.add(cursor);
+  }
+  throw new Error('Distru order report pagination could not be completed');
+}

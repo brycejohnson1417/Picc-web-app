@@ -1,8 +1,17 @@
 import type { CacheCoverage, NabisDashboardAnalytics } from '@/lib/dashboard/nabis-analytics';
+import type { OrderDisposition, SalesProvider, summarizeSalesProvider } from '@/lib/dashboard/sales-source';
 
 export interface NabisDashboardMetadata {
   fetchedAt: string;
-  dataSource: 'local-postgres';
+  dataSource: 'local-postgres' | 'local-postgres+distru';
+  providers?: {
+    nabis: ReturnType<typeof summarizeSalesProvider>;
+    distru: ReturnType<typeof summarizeSalesProvider> | null;
+    distruReadAt: string | null;
+    distruWarning: string | null;
+    /** Source order totals, selected by order creation date; not cash receipts. */
+    basis: 'order-date';
+  };
   activeSync?: {
     module: string | null;
     refreshedAt: string | null;
@@ -40,6 +49,10 @@ export interface NabisDashboardMetadata {
 
 export interface SerializedNabisOrder {
   id: string;
+  source?: SalesProvider;
+  disposition?: OrderDisposition;
+  deliveredDate?: string | null;
+  providerCustomerId?: string | null;
   orderNumber: string;
   createdDate: string;
   status: string;

@@ -9,7 +9,7 @@ test('dashboard still downloads a PDF after export code loads on demand', async 
   const downloadPromise = page.waitForEvent('download');
   await exportButton.click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/^Nabis_Sales_Report_.*\.pdf$/);
+  expect(download.suggestedFilename()).toMatch(/^PICC_Sales_Report_.*\.pdf$/);
   const path = await download.path();
   expect(path).toBeTruthy();
   const bytes = await readFile(path!);

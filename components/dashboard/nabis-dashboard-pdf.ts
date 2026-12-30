@@ -5,10 +5,11 @@ import type { ProcessedNabisOrder } from '@/lib/dashboard/nabis-types';
 import type { DashboardDateRange } from '@/lib/dashboard/nabis-types';
 import { formatCurrency } from '@/lib/dashboard/nabis-client';
 
-export async function downloadDashboardPdf({ tableData, dateRange, selectedRangeLabel }: {
+export async function downloadDashboardPdf({ tableData, dateRange, selectedRangeLabel, sourceLabel }: {
   tableData: ProcessedNabisOrder[];
   dateRange: DashboardDateRange;
   selectedRangeLabel: string;
+  sourceLabel?: string;
 }) {
   await new Promise((resolve) => setTimeout(resolve, 600));
 
@@ -66,14 +67,15 @@ export async function downloadDashboardPdf({ tableData, dateRange, selectedRange
 
   doc.setFontSize(18);
   doc.setTextColor(30, 41, 59);
-  doc.text('PICC Nabis Sales Dashboard', margin, currentY + 6);
+  doc.text('PICC Sales Dashboard', margin, currentY + 6);
   doc.setFontSize(10);
   doc.setTextColor(100, 116, 139);
   const monthText = `Range: ${selectedRangeLabel}`;
   doc.text(monthText, pageWidth - margin - doc.getTextWidth(monthText), currentY + 6);
-  currentY += 15;
+  doc.text(sourceLabel ?? 'Source coverage unverified', margin, currentY + 12);
+  currentY += 20;
 
-  for (const sectionId of ['kpi-section', 'trend-chart-section', 'sales-trend-section', 'rep-revenue-chart', 'rep-month-metrics-card', 'market-share-card']) {
+  for (const sectionId of ['kpi-section', 'provider-sales-section', 'trend-chart-section', 'sales-trend-section', 'rep-revenue-chart', 'rep-month-metrics-card', 'market-share-card']) {
     await addSection(sectionId);
   }
 
@@ -89,13 +91,15 @@ export async function downloadDashboardPdf({ tableData, dateRange, selectedRange
 
   autoTable(doc, {
     startY: currentY,
-    head: [['Date', 'Order #', 'Customer', 'Rep', 'Status', 'Total']],
+    head: [['Order Date', 'Delivery Date', 'Distributor', 'Order #', 'Customer', 'Rep', 'Status', 'Total']],
     body: tableData.map((order) => [
       order.createdDate.toLocaleDateString(),
+      order.deliveredDate ?? '—',
+      order.source ?? 'Nabis',
       order.orderNumber,
       order.customerName,
       order.salesRep,
-      order.status,
+      order.status + (order.disposition === 'held' ? ' (held)' : ''),
       formatCurrency(order.total),
     ]),
     theme: 'striped',
@@ -104,5 +108,5 @@ export async function downloadDashboardPdf({ tableData, dateRange, selectedRange
     margin: { left: margin, right: margin, bottom: margin },
   });
 
-  doc.save(`Nabis_Sales_Report_${dateRange.start}_to_${dateRange.end}.pdf`);
+  doc.save(`PICC_Sales_Report_${dateRange.start}_to_${dateRange.end}.pdf`);
 }
