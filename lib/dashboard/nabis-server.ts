@@ -167,6 +167,24 @@ async function loadCachedTerritoryStores() {
   };
 }
 
+async function loadDistruReport(input: { start: string; end: string; includeDistru?: boolean }) {
+  if (!input.includeDistru) {
+    return { rows: null, readAt: null, warning: 'EMCANN Distru is unavailable for this session.' };
+  }
+  try {
+    const rows = await readDistruDashboardOrderReport(
+      input.start < '2020-01-01' ? input.start : '2020-01-01', input.end,
+    );
+    return { rows: normalizeDistruDashboardOrders(rows, formatNabisSalesRep), readAt: new Date().toISOString(), warning: null };
+  } catch {
+    return {
+      rows: null,
+      readAt: null,
+      warning: 'EMCANN Distru did not return a complete verified report. Totals below only include Nabis; do not treat them as combined sales.',
+    };
+  }
+}
+
 export async function getDashboardPayload(input: {
   orgId: string;
   start: string;
@@ -188,11 +206,7 @@ export async function getDashboardPayload(input: {
     })),
   };
 
-  const distruReport = input.includeDistru ? readDistruDashboardOrderReport(
-    input.start < '2020-01-01' ? input.start : '2020-01-01', input.end,
-  ).then(rows => ({ rows: normalizeDistruDashboardOrders(rows, formatNabisSalesRep), readAt: new Date().toISOString(), warning: null }))
-    .catch(() => ({ rows: null, readAt: null, warning: 'EMCANN Distru did not return a complete verified report. Totals below only include Nabis; do not treat them as combined sales.' }))
-    : Promise.resolve({ rows: null, readAt: null, warning: 'EMCANN Distru is unavailable for this session.' });
+  const distruReport = loadDistruReport(input);
 
   const rows = await prisma.nabisOrder.findMany({
     where: {

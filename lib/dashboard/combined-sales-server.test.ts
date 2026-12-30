@@ -58,3 +58,13 @@ it('does not present a failed provider as a zero or a complete combined result',
   expect(result.metadata.providers?.distruWarning).toMatch(/not treat them as combined/);
   expect(result.metadata.dataSource).toBe('local-postgres');
 });
+
+it('falls back to labeled Nabis-only results if the Distru transport throws synchronously', async () => {
+  mocks.distru.mockImplementation(() => { throw new Error('transport failed'); });
+  const result = await getDashboardPayload({ orgId: 'picc', start: '2026-12-01', end: '2026-12-31', includeDistru: true });
+  expect(result.analytics.totalRevenue).toBe(150);
+  expect(result.metadata.providers?.distru).toBeNull();
+  expect(result.metadata.partialScan).toBe(true);
+  expect(result.metadata.providers?.distruWarning).toMatch(/not treat them as combined/);
+  expect(result.metadata.dataSource).toBe('local-postgres');
+});
