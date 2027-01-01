@@ -59,6 +59,9 @@ export interface TerritoryStorePin {
   isApproximate: boolean;
   lastEditedTime: string;
   licenseNumber?: string | null;
+  licensedLocationId?: string | null;
+  nabisRetailerId?: string | null;
+  distruCompanyId?: string | null;
   city?: string | null;
   state?: string | null;
   daysOverdue?: number | null;

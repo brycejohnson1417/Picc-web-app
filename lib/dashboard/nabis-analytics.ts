@@ -1,4 +1,5 @@
 import type { DashboardDateRange } from '@/lib/dashboard/nabis-types';
+import { distruCompanyKey, type SalesProvider } from '@/lib/dashboard/sales-source';
 
 const CANCELED_STATUSES = new Set(['CANCELED', 'CANCELLED', 'VOID', 'VOIDED', 'REJECTED', 'REFUNDED']);
 const CUSTOMER_STATUS_KEYS = new Set(['customer', 'customer overdue']);
@@ -6,10 +7,12 @@ const HISTORICAL_VMI_NOTE = 'VMI counts use current territory status; historical
 const REP_METRIC_LABELS = ['Ben', 'Donovan', 'Eric', 'Bryce J', 'Roxy', 'Matt M', 'Unassigned'];
 const REP_METRIC_LABEL_SET = new Set(REP_METRIC_LABELS);
 
-export type CacheCoverageStatus = 'empty' | 'covered' | 'partial-before-cache' | 'partial-after-cache' | 'partial-both';
+export type CacheCoverageStatus = 'empty' | 'covered' | 'partial-before-cache' | 'partial-after-cache' | 'partial-both' | 'unverified-source';
 
 export interface AnalyticsOrder {
   id: string;
+  source?: SalesProvider;
+  providerCustomerId?: string | null;
   orderNumber: string;
   createdDate: string;
   status: string;
@@ -30,6 +33,7 @@ export interface AnalyticsTerritoryStore {
   licenseNumber?: string | null;
   licensedLocationId?: string | null;
   nabisRetailerId?: string | null;
+  distruCompanyId?: string | null;
   isPreferredPartner?: boolean | null;
   lastSampleOrderDate?: string | null;
   lastSampleDeliveryDate?: string | null;
@@ -161,7 +165,8 @@ function repMetricLabelsForStore(store: AnalyticsTerritoryStore) {
 }
 
 function orderMatchingKeys(order: AnalyticsOrder) {
-  return [order.licensedLocationId, order.matchedAccountName, order.customerName].map(normalizeKey).filter(Boolean);
+  if (order.source === 'EMCANN Distru') return [distruCompanyKey(order.providerCustomerId)].filter(Boolean);
+  return [order.licensedLocationId, order.matchedAccountId, order.matchedAccountName, order.customerName].map(normalizeKey).filter(Boolean);
 }
 
 function territoryStoreKey(store: AnalyticsTerritoryStore) {
@@ -178,6 +183,7 @@ function storeKeys(store: AnalyticsTerritoryStore) {
     store.licensedLocationId,
     store.licenseNumber,
     store.nabisRetailerId,
+    distruCompanyKey(store.distruCompanyId),
     store.name,
   ]
     .map(normalizeKey)
@@ -257,6 +263,20 @@ export function buildCacheCoverage(input: {
   };
 }
 
+/**
+ * A local row span and a completed cache job are not evidence of a complete provider read.
+ * The Nabis v2 feed was frozen on 2026-12-05; do not mark this cache verified until
+ * a complete authorized v3 read and reconciliation have been established.
+ */
+export function markNabisCacheUnverified(coverage: CacheCoverage): CacheCoverage {
+  return {
+    ...coverage,
+    status: 'unverified-source',
+    fullyCovered: false,
+    message: 'Nabis is cached and unverified. Its v2 feed stopped updating December 5, 2026. A cache job or date span does not prove provider completeness; even zero cached sales may omit orders.',
+  };
+}
+
 export function summarizeNabisDashboardAnalytics(input: {
   orders: AnalyticsOrder[];
   territoryStores: AnalyticsTerritoryStore[];
@@ -267,9 +287,15 @@ export function summarizeNabisDashboardAnalytics(input: {
   const months = monthKeysForRange(input.range);
 
   const storesByKey = new Map<string, AnalyticsTerritoryStore>();
+  const ambiguous = new Set<string>();
   for (const store of input.territoryStores) {
     for (const key of storeKeys(store)) {
-      if (!storesByKey.has(key)) {
+      if (ambiguous.has(key)) continue;
+      const previous = storesByKey.get(key);
+      if (previous && previous.id !== store.id) {
+        storesByKey.delete(key);
+        ambiguous.add(key);
+      } else {
         storesByKey.set(key, store);
       }
     }
@@ -299,6 +325,7 @@ export function summarizeNabisDashboardAnalytics(input: {
 
   const repBuckets = new Map<string, RepRevenueStat>();
   const repMonthSales = new Map<string, { revenue: number; orderCount: number }>();
+  const unmatchedDistruStores = new Set<string>();
   const newStoresByRepMonth = new Map<string, Set<string>>();
   const newVmiStoresByRepMonth = new Map<string, Set<string>>();
   const nonVmiReordersByRepMonth = new Map<string, Set<string>>();
@@ -320,6 +347,7 @@ export function summarizeNabisDashboardAnalytics(input: {
     repBucket.orderCount += 1;
     repBuckets.set(repName, repBucket);
 
+    if (order.source === 'EMCANN Distru' && !matchedStore) unmatchedDistruStores.add(order.providerCustomerId ?? order.id);
     const territoryRepLabels = matchedStore ? repMetricLabelsForStore(matchedStore) : [repMetricLabel(repName)];
 
     for (const territoryRepLabel of territoryRepLabels) {
@@ -330,7 +358,7 @@ export function summarizeNabisDashboardAnalytics(input: {
       repMonthSales.set(repMonthKey, currentRepMonth);
 
       const firstMonth = storeKey ? firstPaidOrderMonthByStore.get(storeKey) : null;
-      if (storeKey && firstMonth === monthKey) {
+      if (storeKey && firstMonth === monthKey && (order.source !== 'EMCANN Distru' || matchedStore)) {
         const current = newStoresByRepMonth.get(repMonthKey) ?? new Set<string>();
         current.add(storeKey);
         newStoresByRepMonth.set(repMonthKey, current);
@@ -423,6 +451,9 @@ export function summarizeNabisDashboardAnalytics(input: {
       .map((row) => ({ ...row, revenue: Number(row.revenue.toFixed(2)) }))
       .sort((left, right) => right.revenue - left.revenue || left.name.localeCompare(right.name)),
     repMonthlyMetrics,
-    dataNotes: input.territoryStores.length > 0 ? [HISTORICAL_VMI_NOTE] : ['Territory status cache is unavailable, so VMI/customer/sample store counts are not available.'],
+    dataNotes: [
+      ...(input.territoryStores.length > 0 ? [HISTORICAL_VMI_NOTE] : ['Territory status cache is unavailable, so VMI/customer/sample store counts are not available.']),
+      ...(unmatchedDistruStores.size ? [`${unmatchedDistruStores.size} Distru customer identities have no unique CRM match; their sales use the recorded order owner, but new-store and VMI reorder metrics require a verified location link.`] : []),
+    ],
   };
 }

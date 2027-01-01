@@ -22,15 +22,15 @@ const dashboardResponseCache = new Map<string, DashboardCacheEntry>();
 
 function responseHeaders(forceRefresh: boolean) {
   return {
-    'Cache-Control': forceRefresh ? 'private, no-store, max-age=0, must-revalidate' : 'private, max-age=30, stale-while-revalidate=120',
+    'Cache-Control': 'private, no-store, max-age=0, must-revalidate',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     ...(forceRefresh ? { Pragma: 'no-cache' } : {}),
   };
 }
 
-function cacheKey(orgId: string, start: string, end: string) {
-  return `${orgId}::${start}::${end}`;
+function cacheKey(orgId: string, start: string, end: string, includeDistru: boolean) {
+  return `${orgId}::${start}::${end}::${includeDistru ? 'combined' : 'nabis'}`;
 }
 
 function readDashboardCache(key: string) {
@@ -61,7 +61,9 @@ export async function GET(request: Request) {
     });
     const forceRefresh = searchParams.get('refresh') === '1';
     const dataOrgId = resolveNabisDashboardOrgId();
-    const key = cacheKey(dataOrgId, start, end);
+    // The server-side shared EMCANN credential is company-scoped, never a guest credential.
+    const includeDistru = ctx.orgId === dataOrgId && (ctx.email ?? '').trim().toLowerCase().endsWith('@piccplatform.com');
+    const key = cacheKey(dataOrgId, start, end, includeDistru);
     let manualRefreshStartedAt: string | null = null;
 
     if (forceRefresh) {
@@ -111,6 +113,7 @@ export async function GET(request: Request) {
       start,
       end,
       forceRefresh: false,
+      includeDistru,
       actor: {
         clerkUserId: ctx.userId,
         email: ctx.email,
@@ -131,7 +134,7 @@ export async function GET(request: Request) {
     const statusCode = Number((error as Error & { statusCode?: number })?.statusCode || 500);
     const publicMessage =
       statusCode >= 500
-        ? 'Unable to load cached Nabis dashboard data right now.'
+        ? 'Unable to load sales dashboard data right now.'
         : error instanceof Error
           ? error.message
           : 'Request failed.';
