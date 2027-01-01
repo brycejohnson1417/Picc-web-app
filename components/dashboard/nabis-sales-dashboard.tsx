@@ -137,9 +137,12 @@ export function NabisSalesDashboard() {
       return;
     }
 
-    const headers = ['Source', 'Order ID', 'Order Number', 'Order Date (NY)', 'Delivery Date', 'Customer', 'Licensed Location ID', 'Matched Account', 'Sales Rep', 'Status', 'Disposition', 'Order Total'];
+    const headers = ['Report Coverage', 'Source', 'Source Verification', 'Amount Basis', 'Order ID', 'Order Number', 'Order Date (NY)', 'Delivery Date', 'Customer', 'Licensed Location ID', 'Matched Account', 'Sales Rep', 'Status', 'Disposition', 'Order Total'];
     const rows = tableData.map((order) => [
+      'Partial / Nabis source unverified',
       order.source ?? 'Nabis',
+      order.source === 'EMCANN Distru' ? 'Complete report read' : 'Cached / provider unverified',
+      order.source === 'EMCANN Distru' ? 'Report net of recorded returns' : 'Cached order total less available credits and discounts',
       order.id,
       order.orderNumber,
       order.createdDate.toLocaleDateString(),
@@ -157,7 +160,7 @@ export function NabisSalesDashboard() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${metadata?.providers?.distru ? 'combined_sales' : 'nabis_only'}${metadata?.partialScan ? '_partial' : ''}_orders_${reportRange.start}_to_${reportRange.end}.csv`;
+    link.download = `${metadata?.providers?.distru ? 'distru_plus_cached_nabis_partial' : 'cached_nabis_only_partial'}_orders_${reportRange.start}_to_${reportRange.end}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -171,7 +174,7 @@ export function NabisSalesDashboard() {
     setIsGeneratingPDF(true);
     try {
       const { downloadDashboardPdf } = await import('./nabis-dashboard-pdf');
-      await downloadDashboardPdf({ tableData, dateRange: reportRange, selectedRangeLabel, sourceLabel: metadata?.providers?.distru ? `Nabis + EMCANN Distru${metadata.partialScan ? ' (partial coverage)' : ''}` : 'Nabis only (Distru unavailable)' });
+      await downloadDashboardPdf({ tableData, dateRange: reportRange, selectedRangeLabel, sourceLabel: metadata?.providers?.distru ? 'Partial: cached/unverified Nabis + EMCANN Distru report' : 'Partial: cached/unverified Nabis only (Distru unavailable)' });
     } catch (caughtError) {
       console.error('PDF generation failed', caughtError);
       toast.error('Failed to generate the PDF report.');
@@ -232,12 +235,12 @@ export function NabisSalesDashboard() {
                   <h1 className="text-xl font-semibold text-[#18212d]">Sales Dashboard</h1>
                   <details className="group mt-1 text-sm text-[#5f6773]">
                     <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-lg px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#276fd3] [&::-webkit-details-marker]:hidden">
-                      <Wifi className="h-3.5 w-3.5 text-emerald-700" />
-                      <span>{metadata?.lastOrderSyncAt ? `Nabis sync: ${formatTimestamp(metadata.lastOrderSyncAt)}` : 'Nabis sync: Not recorded'}</span>
+                      <Wifi className="h-3.5 w-3.5 text-amber-700" />
+                      <span>{metadata?.lastOrderSyncAt ? `Nabis cache job: ${formatTimestamp(metadata.lastOrderSyncAt)}` : 'Nabis cache job: Not recorded'}</span>
                       <ChevronDown className="h-3.5 w-3.5 transition-transform duration-200 group-open:rotate-180" />
                     </summary>
                     <div className="mt-1 flex flex-wrap gap-2 pl-1 text-xs">
-                      <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700">Local synced Nabis data</span>
+                      <span className="rounded-full bg-amber-50 px-2.5 py-1 font-medium text-amber-700">Nabis cache · provider unverified</span>
                       {metadata?.providers?.distruReadAt ? <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700">Distru report {formatTimestamp(metadata.providers.distruReadAt)}</span> : null}
                       {metadata?.lastRetailerSyncAt ? <span className="px-1 py-1">Retailers {formatTimestamp(metadata.lastRetailerSyncAt)}</span> : null}
                     </div>
@@ -373,7 +376,7 @@ export function NabisSalesDashboard() {
               {metadata.cacheCoverage ? (
                 <InfoCard
                   label="Nabis Cache Coverage"
-                  value={metadata.cacheCoverage.fullyCovered ? 'Fully covered' : 'Partial cache'}
+                  value="Cached · source unverified"
                   note={`${metadata.cacheCoverage.cachedOrderCount.toLocaleString()} cached orders · ${metadata.cacheCoverage.cachedLineItemCount.toLocaleString()} cached lines`}
                 />
               ) : (
@@ -388,25 +391,26 @@ export function NabisSalesDashboard() {
         <div className="space-y-6 px-4 py-5 sm:px-6">
           {availableMonths.length === 0 ? (
             <div className="rounded-[24px] border border-[#e2e8f0] bg-white p-10 text-center">
-              <h2 className="text-xl font-semibold text-[#18212d]">No orders matched this range</h2>
-              <p className="mt-3 text-sm text-[#5f6773]">Adjust the start and end dates, then load the range again.</p>
+              <h2 className="text-xl font-semibold text-[#18212d]">No recorded orders matched this range</h2>
+              <p className="mt-3 text-sm text-[#5f6773]">This does not establish that there were no sales. Adjust the dates or review source availability.</p>
             </div>
           ) : (
             <>
               <div id="kpi-section" className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                <KpiCard icon={<DollarSign className="h-7 w-7 text-emerald-600" />} iconBg="bg-emerald-50" label="Delivered Sales" value={formatCurrency(stats.totalRevenue)} helper={metadata?.providers?.distru ? `Nabis + EMCANN Distru · ${metadata.partialScan ? "partial coverage" : "order date"}` : "Nabis only · Distru unavailable"} />
-                <KpiCard icon={<ShoppingBag className="h-7 w-7 text-blue-600" />} iconBg="bg-blue-50" label="Delivered Orders" value={String(stats.totalOrders)} helper="Canceled, transfers and ≤$1 samples excluded" />
+                <KpiCard icon={<DollarSign className="h-7 w-7 text-emerald-600" />} iconBg="bg-emerald-50" label="Observed Delivered Sales (Partial)" value={formatCurrency(stats.totalRevenue)} helper={metadata?.providers?.distru ? "EMCANN report + unverified Nabis cache" : "Unverified Nabis cache only · Distru unavailable"} />
+                <KpiCard icon={<ShoppingBag className="h-7 w-7 text-blue-600" />} iconBg="bg-blue-50" label="Observed Delivered Orders" value={String(stats.totalOrders)} helper="Canceled, transfers and ≤$1 samples excluded" />
                 <KpiCard icon={<Users className="h-7 w-7 text-indigo-600" />} iconBg="bg-indigo-50" label="Active Sales Reps" value={String(stats.activeSalesReps)} helper="With delivered orders in range" />
               </div>
 
               {metadata?.providers ? (
                 <div id="provider-sales-section" className="rounded-[24px] border border-[#dfe3ea] bg-white p-5 shadow-sm">
                   <h2 className="text-lg font-semibold text-[#18212d]">Sales by Distributor</h2>
-                  <p className="mt-1 text-sm text-[#5f6773]">Order-created dates in New York. Nabis uses cached totals less available credit memos and order discounts; Distru uses report totals net of recorded returns. These are provider order totals, not normalized accounting revenue or cash receipts. Pending, held and open orders are separate.</p>
+                  <p className="mt-1 text-sm text-[#5f6773]">Order-created dates in New York. Nabis uses unverified cached totals less available credit memos and order discounts; Distru uses report totals net of recorded returns. These are provider order totals, not normalized accounting revenue or cash receipts. Pending, held and open orders are separate.</p>
                   <div className="mt-4 grid gap-3 md:grid-cols-2">
                     {([['Nabis', metadata.providers.nabis], ['EMCANN Distru', metadata.providers.distru]] as const).map(([name, totals]) => (
                       <div key={name} className="rounded-xl border border-[#dfe3ea] p-4">
                         <h3 className="font-semibold text-[#18212d]">{name}</h3>
+                        {name === 'Nabis' ? <p className="mt-1 text-xs text-amber-700">Cached only; live totals unknown, even if the recorded amount is $0.</p> : null}
                         {totals ? <dl className="mt-2 space-y-1 text-sm">
                           <div className="flex justify-between"><dt>Delivered ({totals.delivered.orders})</dt><dd className="font-semibold">{formatCurrency(totals.delivered.total)}</dd></div>
                           <div className="flex justify-between"><dt>Open ({totals.open.orders})</dt><dd>{formatCurrency(totals.open.total)}</dd></div>
@@ -422,7 +426,7 @@ export function NabisSalesDashboard() {
                 <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-2">
                     <BarChart3 className="h-5 w-5 text-[#1d5eea]" />
-                    <h2 className="text-lg font-semibold text-[#18212d]">Delivered Sales by Order Month</h2>
+                    <h2 className="text-lg font-semibold text-[#18212d]">Observed Delivered Sales by Order Month</h2>
                   </div>
                   <span className={`text-sm text-[#8a919c] ${isGeneratingPDF ? 'opacity-0' : ''}`}>Click a bar to filter dashboard</span>
                 </div>
@@ -451,7 +455,7 @@ export function NabisSalesDashboard() {
 
               <div className="grid gap-6 lg:grid-cols-3">
                 <div id="rep-revenue-chart" className="rounded-[24px] border border-[#dfe3ea] bg-white p-5 shadow-sm lg:col-span-2">
-                  <h2 className="mb-5 text-lg font-semibold text-[#18212d]">Delivered Sales by Recorded Rep ({selectedRangeLabel})</h2>
+                  <h2 className="mb-5 text-lg font-semibold text-[#18212d]">Observed Delivered Sales by Recorded Rep ({selectedRangeLabel})</h2>
                   <div className="h-[420px] w-full min-w-0">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={stats.repStats} layout="vertical" margin={{ top: 5, right: 20, left: 20, bottom: 5 }}>
@@ -687,13 +691,11 @@ function DashboardStatusStrip({ error, metadata, hasOrders }: { error: string | 
     const coverage = metadata.cacheCoverage;
     items.push({
       label: 'Nabis cache',
-      value: coverage.status === 'empty' ? 'No orders found' : coverage.fullyCovered ? 'Covered' : 'Partial',
-      tone: coverage.fullyCovered ? 'ok' : 'warning',
+      value: 'Unverified',
+      tone: 'warning',
     });
 
-    if (!coverage.fullyCovered || coverage.status === 'empty') {
-      warnings.push(coverage.message);
-    }
+    warnings.push(coverage.message);
   }
 
   if (metadata?.providers) {
@@ -703,7 +705,7 @@ function DashboardStatusStrip({ error, metadata, hasOrders }: { error: string | 
 
   if (metadata?.activeSync) {
     items.push({ label: 'Sync', value: 'Running', tone: 'info' });
-    notes.push('Nabis sync is actively running. Saved dashboard data stays visible until the latest run finishes.');
+    notes.push('Nabis cache job is running. Saved data stays visible; job completion does not verify the provider.');
   } else if (metadata?.staleWarning) {
     items.push({ label: 'Sync', value: 'Needs attention', tone: 'info' });
     warnings.push(metadata.staleWarning);
@@ -711,7 +713,7 @@ function DashboardStatusStrip({ error, metadata, hasOrders }: { error: string | 
 
   if (metadata?.manualRefresh?.status === 'background-started') {
     items.push({ label: 'Manual sync', value: `Started ${formatTimestamp(metadata.manualRefresh.startedAt)}`, tone: 'info' });
-    notes.push('Nabis orders, local retailer records, and missing CRM retailer pages are syncing in the background. Saved dashboard data stays visible while it finishes.');
+    notes.push('Nabis orders, local retailer records, and missing CRM retailer pages are syncing in the background. Saved dashboard data stays visible while it finishes; this does not verify Nabis source freshness.');
   }
 
   if (metadata?.territorySnapshot.available === false) {
@@ -722,7 +724,7 @@ function DashboardStatusStrip({ error, metadata, hasOrders }: { error: string | 
     notes.push('VMI uses the current territory snapshot. Historical VMI status changes are not cached.');
   }
 
-  if (metadata?.cacheCoverage?.status === 'empty' && !hasOrders) {
+  if (metadata?.cacheCoverage?.cachedOrderCount === 0 && !hasOrders) {
     notes.push('This dashboard reads saved Postgres data first; manual refresh starts a background sync for Nabis orders, local retailer records, and missing CRM retailer pages.');
   }
 

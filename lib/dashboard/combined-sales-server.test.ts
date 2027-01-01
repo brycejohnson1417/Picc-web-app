@@ -1,8 +1,14 @@
 import { expect, it, vi } from 'vitest';
 
+const { canceledBracketingOnly } = vi.hoisted(() => ({ canceledBracketingOnly: { value: false } }));
+
 vi.mock('@/lib/db/prisma', () => ({ prisma: {
   nabisOrder: {
-    findMany: async () => [{
+    findMany: async () => canceledBracketingOnly.value ? [{
+      id: 'n-before', externalOrderId: 'n-before', orderNumber: 'N-BEFORE', licensedLocationId: 'loc1',
+      licensedLocationName: 'One Store', orderCreatedDate: new Date('2026-11-30T15:00:00Z'),
+      deliveryDate: null, status: 'CANCELED', isInternalTransfer: false, orderTotal: 500, salesRep: 'Bryce Johnson', account: null,
+    }] : [{
       id: 'n1', externalOrderId: 'n1', orderNumber: 'N1', licensedLocationId: 'loc1',
       licensedLocationName: 'One Store', orderCreatedDate: new Date('2026-12-10T15:00:00Z'),
       deliveryDate: new Date('2026-12-11T00:00:00Z'), status: 'DELIVERED', isInternalTransfer: false,
@@ -14,14 +20,14 @@ vi.mock('@/lib/db/prisma', () => ({ prisma: {
     }],
     count: async () => 2,
     aggregate: async () => ({
-      _min: { orderCreatedDate: new Date('2026-12-10T15:00:00Z') },
-      _max: { orderCreatedDate: new Date('2026-12-17T15:00:00Z') },
+      _min: { orderCreatedDate: new Date('2026-11-30T15:00:00Z') },
+      _max: { orderCreatedDate: new Date('2027-01-01T15:00:00Z') },
     }),
   },
   nabisOrderLine: { count: async () => 0 },
 } }));
 vi.mock('@/lib/server/nabis-sync', () => ({ getNabisSyncFreshness: async () => ({
-  lastOrderSyncAt: null, lastRetailerSyncAt: null, lastReconciliationAt: null, activeSync: null,
+  lastOrderSyncAt: new Date().toISOString(), lastRetailerSyncAt: null, lastReconciliationAt: null, activeSync: null,
 }) }));
 vi.mock('@/lib/server/notion-cache-store', () => ({
   readNotionCacheSnapshot: async () => ({ payload: [
@@ -74,4 +80,19 @@ it('does not use a duplicated provider report as a complete result', async () =>
   expect(result.metadata.providers?.distru).toBeNull();
   expect(result.metadata.partialScan).toBe(true);
   expect(result.metadata.providers?.distruWarning).toMatch(/not treat them as combined/);
+});
+
+it('does not infer source completeness or genuine zero from cached canceled rows bracketing the range and a fresh job timestamp', async () => {
+  canceledBracketingOnly.value = true;
+  try {
+    const result = await getDashboardPayload({ orgId: 'picc', start: '2026-12-01', end: '2026-12-31', includeDistru: true }, { readDistruReport: async () => [] });
+    expect(result.metadata.cacheCoverage).toMatchObject({ status: 'unverified-source', fullyCovered: false, earliestOrderCreatedAt: '2026-11-30', latestOrderCreatedAt: '2027-01-01' });
+    expect(result.metadata.cacheCoverage.message).toMatch(/zero cached sales may omit orders/);
+    expect(result.metadata.syncLagSeconds).toBeLessThan(60);
+    expect(result.metadata.partialScan).toBe(true);
+    expect(result.metadata.providers?.nabis.delivered.total).toBe(0);
+    expect(result.metadata.providers?.distru).not.toBeNull();
+  } finally {
+    canceledBracketingOnly.value = false;
+  }
 });

@@ -7,7 +7,7 @@ const HISTORICAL_VMI_NOTE = 'VMI counts use current territory status; historical
 const REP_METRIC_LABELS = ['Ben', 'Donovan', 'Eric', 'Bryce J', 'Roxy', 'Matt M', 'Unassigned'];
 const REP_METRIC_LABEL_SET = new Set(REP_METRIC_LABELS);
 
-export type CacheCoverageStatus = 'empty' | 'covered' | 'partial-before-cache' | 'partial-after-cache' | 'partial-both';
+export type CacheCoverageStatus = 'empty' | 'covered' | 'partial-before-cache' | 'partial-after-cache' | 'partial-both' | 'unverified-source';
 
 export interface AnalyticsOrder {
   id: string;
@@ -260,6 +260,20 @@ export function buildCacheCoverage(input: {
     cachedOrderCount: input.cachedOrderCount,
     cachedLineItemCount: input.cachedLineItemCount,
     message,
+  };
+}
+
+/**
+ * A local row span and a completed cache job are not evidence of a complete provider read.
+ * The Nabis v2 feed was frozen on 2026-12-05; do not mark this cache verified until
+ * a complete authorized v3 read and reconciliation have been established.
+ */
+export function markNabisCacheUnverified(coverage: CacheCoverage): CacheCoverage {
+  return {
+    ...coverage,
+    status: 'unverified-source',
+    fullyCovered: false,
+    message: 'Nabis is cached and unverified. Its v2 feed stopped updating December 5, 2026. A cache job or date span does not prove provider completeness; even zero cached sales may omit orders.',
   };
 }
 

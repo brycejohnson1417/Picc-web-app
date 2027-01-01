@@ -5,10 +5,10 @@ test('existing sales dashboard shows both sources and keeps held orders separate
     fetchedAt: '2026-12-30T19:00:00Z', dataSource: 'local-postgres+distru',
     range: { startCreatedAt: '2026-12-01', endCreatedAt: '2026-12-31' },
     uniqueOrders: 2, canceledOrders: 1, internalTransferOrders: 0, lineItems: 0,
-    totalCount: 3, totalPages: 1, pagesScanned: 1, partialScan: false, cacheHit: false,
+    totalCount: 3, totalPages: 1, pagesScanned: 1, partialScan: true, cacheHit: false,
     lastOrderSyncAt: '2026-12-30T19:00:00Z', lastRetailerSyncAt: null, lastReconciliationAt: null,
     syncLagSeconds: 0, staleWarning: null, activeSync: null,
-    cacheCoverage: { status: 'covered', fullyCovered: true, requestedStart: '2026-12-01', requestedEnd: '2026-12-31', earliestOrderCreatedAt: '2025-01-01', latestOrderCreatedAt: '2026-12-31', cachedOrderCount: 2, cachedLineItemCount: 0, message: 'Covered' },
+    cacheCoverage: { status: 'unverified-source', fullyCovered: false, requestedStart: '2026-12-01', requestedEnd: '2026-12-31', earliestOrderCreatedAt: '2025-01-01', latestOrderCreatedAt: '2026-12-31', cachedOrderCount: 2, cachedLineItemCount: 0, message: 'Nabis v2 stopped updating December 5, 2026. Provider completeness unverified.' },
     territorySnapshot: { syncedAt: null, recordsRead: 0, available: false },
     providers: {
       basis: 'order-date',
@@ -30,6 +30,8 @@ test('existing sales dashboard shows both sources and keeps held orders separate
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'Sales by Distributor' })).toBeVisible();
   await expect(page.locator('#kpi-section').getByText('$370.00')).toBeVisible();
+  await expect(page.locator('#kpi-section').getByText('Observed Delivered Sales (Partial)')).toBeVisible();
+  await expect(page.getByText('Cached only; live totals unknown, even if the recorded amount is $0.')).toBeVisible();
   await expect(page.locator('#provider-sales-section').getByText('$330.00')).toBeVisible();
   await expect(page.getByText('#SO-HELD')).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Include open and held orders' }).check();

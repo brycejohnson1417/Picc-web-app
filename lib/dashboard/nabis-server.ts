@@ -3,6 +3,7 @@ import 'server-only';
 import { prisma } from '@/lib/db/prisma';
 import {
   buildCacheCoverage,
+  markNabisCacheUnverified,
   formatNabisSalesRep,
   summarizeNabisDashboardAnalytics,
   type AnalyticsOrder,
@@ -61,13 +62,13 @@ function secondsSince(timestamp: string | null) {
 
 function staleWarning(syncLagSeconds: number | null) {
   if (syncLagSeconds == null) {
-    return 'Nabis order sync has not completed yet.';
+    return 'No completed Nabis cache job is recorded.';
   }
   if (syncLagSeconds > 60 * 60) {
-    return 'Nabis orders are more than 1 hour stale.';
+    return 'The last Nabis cache job completed more than 1 hour ago; provider freshness is unverified.';
   }
   if (syncLagSeconds > 15 * 60) {
-    return 'Nabis orders are behind the target 5-minute sync cadence.';
+    return 'The last Nabis cache job is behind the target 5-minute cadence; provider freshness is unverified.';
   }
   return null;
 }
@@ -183,7 +184,7 @@ async function loadDistruReport(
     return {
       rows: null,
       readAt: null,
-      warning: 'EMCANN Distru did not return a complete verified report. Totals below only include Nabis; do not treat them as combined sales.',
+      warning: 'EMCANN Distru did not return a complete verified report. Totals below only include unverified cached Nabis; do not treat them as combined sales.',
     };
   }
 }
@@ -291,13 +292,13 @@ export async function getDashboardPayload(input: {
 
   const syncLag = secondsSince(freshness.lastOrderSyncAt);
   const activeSync = freshness.activeSync;
-  const cacheCoverage = buildCacheCoverage({
+  const cacheCoverage = markNabisCacheUnverified(buildCacheCoverage({
     requestedRange: { start: input.start, end: input.end },
     earliestOrderCreatedAt: coverageAggregate._min.orderCreatedDate ? newYorkOrderDate(coverageAggregate._min.orderCreatedDate) : null,
     latestOrderCreatedAt: coverageAggregate._max.orderCreatedDate ? newYorkOrderDate(coverageAggregate._max.orderCreatedDate) : null,
     cachedOrderCount,
     cachedLineItemCount,
-  });
+  }));
 
   const analytics = summarizeNabisDashboardAnalytics({
     orders: allSerializedOrders.filter(order => order.disposition === 'delivered').map((order) => toAnalyticsOrder(order)),
@@ -309,7 +310,7 @@ export async function getDashboardPayload(input: {
     orders,
     analytics,
     metadata: {
-      fetchedAt: freshness.lastOrderSyncAt ?? new Date().toISOString(),
+      fetchedAt: new Date().toISOString(),
       dataSource: distruStats ? 'local-postgres+distru' : 'local-postgres',
       providers: { nabis: nabisStats, distru: distruStats, distruReadAt: distru.readAt, distruWarning: distru.warning, basis: 'order-date' },
       range: {

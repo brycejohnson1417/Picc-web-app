@@ -95,7 +95,7 @@ export async function downloadDashboardPdf({ tableData, dateRange, selectedRange
     body: tableData.map((order) => [
       order.createdDate.toLocaleDateString(),
       order.deliveredDate ?? '—',
-      order.source ?? 'Nabis',
+      order.source === 'EMCANN Distru' ? 'EMCANN Distru' : 'Nabis (cached/unverified)',
       order.orderNumber,
       order.customerName,
       order.salesRep,
@@ -108,5 +108,5 @@ export async function downloadDashboardPdf({ tableData, dateRange, selectedRange
     margin: { left: margin, right: margin, bottom: margin },
   });
 
-  doc.save(`PICC_Sales_Report_${dateRange.start}_to_${dateRange.end}.pdf`);
+  doc.save(`PICC_Observed_Sales_Partial_${dateRange.start}_to_${dateRange.end}.pdf`);
 }
